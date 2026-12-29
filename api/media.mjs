@@ -1,4 +1,4 @@
-import { getMediaState, signMediaState, toPublicMediaState } from "../lib/blobMedia.mjs";
+import { getPublicCatalogView } from "../lib/mediaCatalog.mjs";
 
 export default async function handler(request, response) {
   response.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -12,13 +12,11 @@ export default async function handler(request, response) {
   }
 
   try {
-    const state = await getMediaState();
-    // Blobs privados: entrega via URLs assinadas de leitura (curta duração)
-    const signedState = await signMediaState(state);
+    const view = await getPublicCatalogView();
     response.statusCode = 200;
-    return response.end(JSON.stringify(toPublicMediaState(signedState)));
+    return response.end(JSON.stringify(view));
   } catch (error) {
-    console.error("[media] public list error:", error && error.message ? error.message : error);
+    console.error("[media] public catalog error:", error && error.message ? error.message : error);
     response.statusCode = 200;
     return response.end(JSON.stringify({
       configured: false,

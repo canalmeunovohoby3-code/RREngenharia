@@ -9,6 +9,7 @@ import {
   ALLOWED_CONTENT_TYPES,
   LIMITS
 } from "../../lib/blobMedia.mjs";
+import { getCatalogState } from "../../lib/mediaCatalog.mjs";
 
 function publicError(message, statusCode) {
   const error = new Error(message);
@@ -72,6 +73,9 @@ export default async function handler(request, response) {
           const posterCheck = await authorizePosterUpload(pathname);
           if (!posterCheck.ok) throw publicError(posterCheck.error, 400);
         } else {
+          const replaceId = typeof payload.replaceId === "string" && payload.replaceId
+            ? payload.replaceId
+            : null;
           const replacePathname = typeof payload.replacePathname === "string" && payload.replacePathname
             ? payload.replacePathname
             : null;
@@ -81,12 +85,16 @@ export default async function handler(request, response) {
               throw publicError("Arquivo de substituição inválido.", 400);
             }
           }
-          // Confere a contagem real no Blob e reserva a vaga de forma atômica
+          // Estado ativo do catálogo (inclui acervo local + Blob, sem backups)
+          const catalog = await getCatalogState();
+          // Confere a contagem real e reserva a vaga de forma atômica
           // (otimistic locking por ETag + reservas para uploads simultâneos).
           await reserveUploadSlot({
             kind: category,
             pathname: pathname,
-            replacePathname: replacePathname
+            replaceId: replaceId,
+            replacePathname: replacePathname,
+            state: { photos: catalog.photos, videos: catalog.videos }
           });
         }
 

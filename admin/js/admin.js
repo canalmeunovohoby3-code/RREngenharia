@@ -453,8 +453,6 @@ function updateControls() {
     addVideos.disabled = unavailable || videosLimit;
     addVideos.title = videosLimit ? "Limite de vídeos atingido. Exclua um vídeo para adicionar outro." : "";
   }
-  const importBtn = $("#import-btn");
-  if (importBtn) importBtn.disabled = unavailable;
   const photoSend = $("#photo-queue-send");
   if (photoSend) photoSend.disabled = state.busy || !state.photoQueue.length;
   const videoSend = $("#video-queue-send");
@@ -485,15 +483,18 @@ function renderStats() {
   const videoCount = state.videos.length;
   const photoAtLimit = photoCount >= state.maxPhotos;
   const videoAtLimit = videoCount >= state.maxVideos;
+  const localPhotos = state.photos.filter(function (item) { return item.source === "local"; }).length;
+  const blobPhotos = photoCount - localPhotos;
+  const localVideos = state.videos.filter(function (item) { return item.source === "local"; }).length;
+  const blobVideos = videoCount - localVideos;
 
-  // Indicadores permanentes no formato atual/máximo
   $("#stat-photos").textContent = `${photoCount}/${state.maxPhotos}`;
   $("#stat-photos-size").textContent = photoCount
-    ? `${formatBytes(photoBytes)}${photoAtLimit ? " · limite atingido" : ` · ${state.maxPhotos - photoCount} vaga(s) livre(s)`}`
+    ? `${photoAtLimit ? "Limite atingido" : `${state.maxPhotos - photoCount} vaga(s) livre(s)`}${blobPhotos ? ` · ${blobPhotos} no Blob` : ""}`
     : `${formatBytes(state.limits.photo)} por arquivo`;
   $("#stat-videos").textContent = `${videoCount}/${state.maxVideos}`;
   $("#stat-videos-size").textContent = videoCount
-    ? `${formatBytes(videoBytes)}${videoAtLimit ? " · limite atingido" : ` · ${state.maxVideos - videoCount} vaga(s) livre(s)`}`
+    ? `${videoAtLimit ? "Limite atingido" : `${state.maxVideos - videoCount} vaga(s) livre(s)`}${blobVideos ? ` · ${blobVideos} no Blob` : ""}`
     : `${formatBytes(state.limits.video)} por arquivo`;
 
   const storageValue = $("#stat-storage");
@@ -501,30 +502,21 @@ function renderStats() {
   if (!state.blobConfigured) {
     storageValue.textContent = "Não conectado";
     storageHint.textContent = "Configure o Vercel Blob para enviar arquivos";
-  } else if (!state.managed) {
-    storageValue.textContent = "Pronto para importar";
-    storageHint.textContent = "Acervo local do site em uso";
   } else {
     storageValue.textContent = "Conectado";
-    storageHint.textContent = `${formatBytes(totalBytes)} em mídias publicadas`;
+    storageHint.textContent = totalBytes > 0
+      ? `${formatBytes(totalBytes)} em mídias no Blob`
+      : "Acervo local do site em uso";
   }
 
   $("#blob-warning").hidden = state.blobConfigured;
-  $("#import-panel").hidden = !(state.blobConfigured && !state.managed && !state.importing);
+  $("#photo-limit-notice").hidden = !photoAtLimit;
+  $("#video-limit-notice").hidden = !videoAtLimit;
 
-  $("#photo-limit-notice").hidden = !(state.blobConfigured && photoAtLimit);
-  $("#video-limit-notice").hidden = !(state.blobConfigured && videoAtLimit);
-
-  $("#photos-count-label").textContent = !state.blobConfigured
-    ? `${photoCount}/${state.maxPhotos} fotografias · armazenamento não conectado`
-    : state.managed
-      ? `${photoCount}/${state.maxPhotos} fotografia(s) publicada(s) no site`
-      : `${photoCount}/${state.maxPhotos} fotografia(s) no armazenamento · acervo local em uso`;
-  $("#videos-count-label").textContent = !state.blobConfigured
-    ? `${videoCount}/${state.maxVideos} vídeos · armazenamento não conectado`
-    : state.managed
-      ? `${videoCount}/${state.maxVideos} vídeo(s) publicado(s) no site`
-      : `${videoCount}/${state.maxVideos} vídeo(s) no armazenamento · acervo local em uso`;
+  $("#photos-count-label").textContent =
+    `${photoCount}/${state.maxPhotos} fotografia(s) · ${localPhotos} local(is)${blobPhotos ? ` + ${blobPhotos} no Blob` : ""}`;
+  $("#videos-count-label").textContent =
+    `${videoCount}/${state.maxVideos} vídeo(s) · ${localVideos} local(is)${blobVideos ? ` + ${blobVideos} no Blob` : ""}`;
 }
 
 function buildProgressBlock(label) {
@@ -538,102 +530,143 @@ function buildProgressBlock(label) {
   return { wrap, labelEl, fill };
 }
 
-function buildPhotoCard(photo) {
+function buildSourceBadge(item) {
+  const badge = el(
+    "span",
+    `media-card__source ${item.source === "local" ? "media-card__source--local" : "media-card__source--blob"}`,
+    item.source === "local" ? "Acervo local" : "Vercel Blob"
+  );
+  return badge;
+}
+
+function buildMediaBadges(item, fallbackLabel) {
+  const badges = el("div", "media-card__badges");
+  badges.appendChild(el("span", "media-card__slot", item.slotLabel || fallbackLabel));
+  badges.appendChild(buildSourceBadge(item));
+  return badges;
+}
+
+function buildMediaActions(item, kind) {
+  const actions = el("div", "media-card__actions");
+  const unavailable = !state.blobConfigured || state.busy;
+
+  const replaceBtn = el("button", "btn-adm btn-adm--outline btn-adm--xs", "Substituir");
+  replaceBtn.type = "button";
+  replaceBtn.disabled = unavailable || Boolean(item.missing);
+  replaceBtn.addEventListener("click", function () {
+    if (state.busy || !state.blobConfigured || item.missing) return;
+    if (kind === "photo") {
+      state.replacingPhoto = item;
+      const input = $("#photo-replace-input");
+      input.value = "";
+      input.click();
+    } else {
+      state.replacingVideo = item;
+      const input = $("#video-replace-input");
+      input.value = "";
+      input.click();
+    }
+  });
+  actions.appendChild(replaceBtn);
+
+  if (item.hasUndo) {
+    const undoBtn = el("button", "btn-adm btn-adm--undo btn-adm--xs", "Desfazer substituição");
+    undoBtn.type = "button";
+    undoBtn.disabled = unavailable || Boolean(item.missing);
+    undoBtn.title = item.previousSource === "local"
+      ? "Restaurar a versão original do acervo local"
+      : "Restaurar a versão anterior do Vercel Blob";
+    undoBtn.addEventListener("click", function () {
+      if (state.busy || !state.blobConfigured || item.missing) return;
+      undoReplacement(kind, item);
+    });
+    actions.appendChild(undoBtn);
+  }
+
+  const deleteBtn = el("button", "btn-adm btn-adm--danger-ghost btn-adm--xs", "Excluir");
+  deleteBtn.type = "button";
+  deleteBtn.disabled = unavailable;
+  deleteBtn.addEventListener("click", function () {
+    if (state.busy || !state.blobConfigured) return;
+    if (kind === "photo") deletePhoto(item);
+    else deleteVideo(item);
+  });
+  actions.appendChild(deleteBtn);
+  return actions;
+}
+
+function buildPhotoCard(photo, index) {
   const card = el("article", "media-card");
-  card.dataset.pathname = photo.pathname;
+  card.dataset.id = photo.id;
+  card.dataset.kind = "photo";
 
   const thumb = el("button", "media-card__thumb");
   thumb.type = "button";
-  thumb.setAttribute("aria-label", `Ampliar fotografia ${photo.name || "selecionada"}`);
-  const img = el("img");
-  img.src = photo.url;
-  img.alt = photo.name || "Fotografia";
+  thumb.disabled = !photo.url;
+  thumb.setAttribute("aria-label", `Ampliar ${photo.slotLabel || photo.name || "fotografia"}`);
+  const img = document.createElement("img");
+  img.src = photo.url || "";
+  img.alt = photo.slotLabel || photo.name || "Fotografia";
   img.loading = "lazy";
   img.decoding = "async";
   thumb.appendChild(img);
   thumb.addEventListener("click", function () {
-    if (state.busy) return;
-    openPreview({ type: "image", url: photo.url, caption: photo.name || "Fotografia" });
+    if (state.busy || !photo.url) return;
+    openPreview({
+      type: "image",
+      url: photo.url,
+      caption: photo.slotLabel ? `${photo.slotLabel} — ${photo.name || ""}` : (photo.name || "Fotografia")
+    });
   });
 
   const body = el("div", "media-card__body");
+  body.appendChild(buildMediaBadges(photo, `Fotografia ${String(index + 1).padStart(2, "0")}`));
   body.appendChild(el("span", "media-card__name", photo.name || "Fotografia"));
-  const metaParts = [formatBytes(photo.size), formatDate(photo.uploadedAt)].filter(Boolean);
+  const metaParts = [
+    photo.source === "local" ? "Arquivo local do projeto" : (photo.size ? formatBytes(photo.size) : "Vercel Blob"),
+    formatDate(photo.uploadedAt)
+  ].filter(Boolean);
+  if (photo.missing) metaParts.push("arquivo ausente no Blob");
   body.appendChild(el("span", "media-card__meta", metaParts.join(" · ")));
 
-  const actions = el("div", "media-card__actions");
-  const replaceBtn = el("button", "btn-adm btn-adm--outline", "Substituir");
-  replaceBtn.type = "button";
-  replaceBtn.addEventListener("click", function () {
-    if (state.busy) return;
-    state.replacingPhoto = photo;
-    const input = $("#photo-replace-input");
-    input.value = "";
-    input.click();
-  });
-  const deleteBtn = el("button", "btn-adm btn-adm--danger-ghost", "Excluir");
-  deleteBtn.type = "button";
-  deleteBtn.addEventListener("click", function () { deletePhoto(photo); });
-  actions.append(replaceBtn, deleteBtn);
-
   const progress = buildProgressBlock("Enviando...");
-  card.append(thumb, body, actions, progress.wrap);
+  card.append(thumb, body, buildMediaActions(photo, "photo"), progress.wrap);
   card._progress = progress;
   return card;
 }
 
-function buildVideoCard(video) {
-  const card = el("article", "media-card");
-  card.dataset.pathname = video.pathname;
+function buildVideoCard(video, index) {
+  const card = el("article", "media-card media-card--video");
+  card.dataset.id = video.id;
+  card.dataset.kind = "video";
 
-  const thumb = el("button", "media-card__thumb media-card__thumb--video");
-  thumb.type = "button";
-  thumb.setAttribute("aria-label", `Visualizar vídeo ${video.name || "selecionado"}`);
-  if (video.posterUrl) {
-    const img = el("img");
-    img.src = video.posterUrl;
-    img.alt = video.name || "Vídeo";
-    img.loading = "lazy";
-    img.decoding = "async";
-    thumb.appendChild(img);
+  const playerWrap = el("div", "media-card__player");
+  if (video.url) {
+    const player = document.createElement("video");
+    player.controls = true;
+    player.muted = true;
+    player.playsInline = true;
+    player.preload = "metadata";
+    if (video.posterUrl) player.poster = video.posterUrl;
+    player.src = video.url;
+    player.setAttribute("aria-label", `${video.slotLabel || "Vídeo"} — ${video.name || ""}`);
+    playerWrap.appendChild(player);
   } else {
-    const fallback = document.createElement("video");
-    fallback.muted = true;
-    fallback.playsInline = true;
-    fallback.preload = "metadata";
-    fallback.src = video.url;
-    thumb.appendChild(fallback);
+    playerWrap.appendChild(el("span", "media-card__player-empty", "Prévia indisponível"));
   }
-  const play = el("span", "media-card__play");
-  play.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
-  thumb.appendChild(play);
-  thumb.addEventListener("click", function () {
-    if (state.busy) return;
-    openPreview({ type: "video", url: video.url, posterUrl: video.posterUrl, caption: video.name || "Vídeo" });
-  });
 
   const body = el("div", "media-card__body");
+  body.appendChild(buildMediaBadges(video, `Vídeo ${String(index + 1).padStart(2, "0")}`));
   body.appendChild(el("span", "media-card__name", video.name || "Vídeo"));
-  const metaParts = [formatBytes(video.size), formatDate(video.uploadedAt)].filter(Boolean);
+  const metaParts = [
+    video.source === "local" ? "Arquivo local do projeto" : (video.size ? formatBytes(video.size) : "Vercel Blob"),
+    formatDate(video.uploadedAt)
+  ].filter(Boolean);
+  if (video.missing) metaParts.push("arquivo ausente no Blob");
   body.appendChild(el("span", "media-card__meta", metaParts.join(" · ")));
 
-  const actions = el("div", "media-card__actions");
-  const replaceBtn = el("button", "btn-adm btn-adm--outline", "Substituir");
-  replaceBtn.type = "button";
-  replaceBtn.addEventListener("click", function () {
-    if (state.busy) return;
-    state.replacingVideo = video;
-    const input = $("#video-replace-input");
-    input.value = "";
-    input.click();
-  });
-  const deleteBtn = el("button", "btn-adm btn-adm--danger-ghost", "Excluir");
-  deleteBtn.type = "button";
-  deleteBtn.addEventListener("click", function () { deleteVideo(video); });
-  actions.append(replaceBtn, deleteBtn);
-
   const progress = buildProgressBlock("Enviando...");
-  card.append(thumb, body, actions, progress.wrap);
+  card.append(playerWrap, body, buildMediaActions(video, "video"), progress.wrap);
   card._progress = progress;
   return card;
 }
@@ -641,37 +674,29 @@ function buildVideoCard(video) {
 function renderPhotos() {
   const grid = $("#photos-grid");
   grid.replaceChildren();
-  if (!state.blobConfigured) {
-    grid.appendChild(emptyState("Armazenamento não conectado", "Conecte o Vercel Blob Store e configure as variáveis de ambiente para gerenciar as fotografias."));
-    return;
-  }
   if (!state.photos.length) {
-    if (!state.managed) {
-      grid.appendChild(emptyState("Fotografias atuais no acervo local", "Use o botão “Importar mídias atuais” para trazer as 15 fotografias do site para o gerenciador."));
+    if (!state.blobConfigured) {
+      grid.appendChild(emptyState("Armazenamento não conectado", "Conecte o Vercel Blob Store privado (OIDC) para adicionar, substituir ou excluir fotografias."));
     } else {
       grid.appendChild(emptyState("Nenhuma fotografia publicada", "Envie fotografias para exibi-las na galeria do site."));
     }
     return;
   }
-  state.photos.forEach(function (photo) { grid.appendChild(buildPhotoCard(photo)); });
+  state.photos.forEach(function (photo, index) { grid.appendChild(buildPhotoCard(photo, index)); });
 }
 
 function renderVideos() {
   const grid = $("#videos-grid");
   grid.replaceChildren();
-  if (!state.blobConfigured) {
-    grid.appendChild(emptyState("Armazenamento não conectado", "Conecte o Vercel Blob Store e configure as variáveis de ambiente para gerenciar os vídeos."));
-    return;
-  }
   if (!state.videos.length) {
-    if (!state.managed) {
-      grid.appendChild(emptyState("Vídeos atuais no acervo local", "Use o botão “Importar mídias atuais” para trazer os 3 vídeos do site para o gerenciador."));
+    if (!state.blobConfigured) {
+      grid.appendChild(emptyState("Armazenamento não conectado", "Conecte o Vercel Blob Store privado (OIDC) para adicionar, substituir ou excluir vídeos."));
     } else {
       grid.appendChild(emptyState("Nenhum vídeo publicado", "Envie vídeos verticais para exibi-los na seção de vídeos do site."));
     }
     return;
   }
-  state.videos.forEach(function (video) { grid.appendChild(buildVideoCard(video)); });
+  state.videos.forEach(function (video, index) { grid.appendChild(buildVideoCard(video, index)); });
 }
 
 function renderAll() {
@@ -765,8 +790,12 @@ async function sendPhotoQueue() {
     const basePct = (i / total) * 100;
     const span = 100 / total;
     try {
-      await uploadPhotoFile(item.file, function (percent) {
+      const pathname = await uploadPhotoFile(item.file, function (percent) {
         setUploadProgress("photo", `Enviando ${i + 1} de ${total}: ${item.name}`, basePct + (percent / 100) * span);
+      });
+      await api("/api/admin/media", {
+        method: "POST",
+        body: { action: "commit-add", kind: "photo", pathname: pathname }
       });
       uploaded++;
     } catch (error) {
@@ -774,10 +803,6 @@ async function sendPhotoQueue() {
       toast(`Falha ao enviar “${item.name}”: ${error.message}`, "error");
       break;
     }
-  }
-
-  if (uploaded > 0) {
-    try { await activateMedia(); } catch (error) { toast(error.message, "error"); }
   }
 
   // mantém na fila apenas os itens que não foram enviados com sucesso
@@ -807,9 +832,9 @@ function startReplacePhoto(photo, file) {
 }
 
 async function performReplacePhoto(photo, file) {
-  if (state.busy) return;
+  if (state.busy || !state.blobConfigured) return;
   setBusy(true);
-  const card = $(`#photos-grid .media-card[data-pathname="${CSS.escape(photo.pathname)}"]`);
+  const card = $(`#photos-grid .media-card[data-id="${CSS.escape(photo.id)}"]`);
   const progress = card && card._progress;
   if (card) card.classList.add("is-uploading");
   if (progress) {
@@ -818,18 +843,21 @@ async function performReplacePhoto(photo, file) {
     progress.fill.style.width = "0%";
   }
   try {
-    // replacePathname informa ao servidor que é uma substituição:
-    // não consome vaga adicional e é autorizada mesmo com o limite atingido.
-    await uploadPhotoFile(file, function (percent) {
+    const pathname = await uploadPhotoFile(file, function (percent) {
       if (progress) {
         progress.labelEl.textContent = `Enviando nova fotografia... ${Math.round(percent)}%`;
         progress.fill.style.width = percent + "%";
       }
-    }, { replacePathname: photo.pathname });
-    await activateMedia();
-    if (progress) progress.labelEl.textContent = "Removendo fotografia antiga...";
-    await api("/api/admin/media", { method: "DELETE", body: { pathnames: [photo.pathname] } });
-    toast("Fotografia substituída com sucesso. A galeria do site já foi atualizada.", "success");
+    }, { replaceId: photo.id });
+    if (progress) {
+      progress.labelEl.textContent = "Salvando nova versão...";
+      progress.fill.style.width = "100%";
+    }
+    await api("/api/admin/media", {
+      method: "POST",
+      body: { action: "commit-replace", kind: "photo", id: photo.id, pathname: pathname }
+    });
+    toast("Fotografia substituída com sucesso. Use “Desfazer substituição” para voltar à versão anterior.", "success");
   } catch (error) {
     if (card && card._progress) card._progress.wrap.hidden = true;
     toast(`Não foi possível substituir a fotografia: ${error.message}`, "error");
@@ -849,7 +877,10 @@ async function deletePhoto(photo) {
   if (!ok) return;
   setBusy(true);
   try {
-    await api("/api/admin/media", { method: "DELETE", body: { pathnames: [photo.pathname] } });
+    await api("/api/admin/media", {
+      method: "DELETE",
+      body: { items: [{ kind: "photo", id: photo.id }] }
+    });
     toast("Fotografia excluída com sucesso.", "success");
   } catch (error) {
     toast(error.message, "error");
@@ -917,8 +948,17 @@ async function sendVideoQueue() {
     const basePct = (i / total) * 100;
     const span = 100 / total;
     try {
-      await uploadVideoFile(item.file, function (percent, phaseLabel) {
+      const result = await uploadVideoFile(item.file, function (percent, phaseLabel) {
         setUploadProgress("video", `${i + 1} de ${total}: ${item.name} — ${phaseLabel}`, basePct + (percent / 100) * span);
+      });
+      await api("/api/admin/media", {
+        method: "POST",
+        body: {
+          action: "commit-add",
+          kind: "video",
+          pathname: result.videoPathname,
+          posterPathname: result.posterPathname || null
+        }
       });
       uploaded++;
     } catch (error) {
@@ -926,10 +966,6 @@ async function sendVideoQueue() {
       toast(`Falha ao enviar “${item.name}”: ${error.message}`, "error");
       break;
     }
-  }
-
-  if (uploaded > 0) {
-    try { await activateMedia(); } catch (error) { toast(error.message, "error"); }
   }
 
   const uploadedIds = new Set(queue.filter(function (item) { return !failedIds.has(item.id); }).slice(0, uploaded).map(function (item) { return item.id; }));
@@ -958,9 +994,9 @@ function startReplaceVideo(video, file) {
 }
 
 async function performReplaceVideo(video, file) {
-  if (state.busy) return;
+  if (state.busy || !state.blobConfigured) return;
   setBusy(true);
-  const card = $(`#videos-grid .media-card[data-pathname="${CSS.escape(video.pathname)}"]`);
+  const card = $(`#videos-grid .media-card[data-id="${CSS.escape(video.id)}"]`);
   const progress = card && card._progress;
   if (card) card.classList.add("is-uploading");
   if (progress) {
@@ -974,18 +1010,22 @@ async function performReplaceVideo(video, file) {
         progress.labelEl.textContent = `${phaseLabel}... ${Math.round(percent)}%`;
         progress.fill.style.width = percent + "%";
       }
-    }, { replacePathname: video.pathname });
-    await activateMedia();
-    if (progress) progress.labelEl.textContent = "Removendo vídeo antigo...";
-    const toDelete = [video.pathname];
-    if (video.posterPathname) toDelete.push(video.posterPathname);
-    if (uploaded.posterPathname) toDelete.push(uploaded.posterPathname);
-    // não apaga o poster novo (mesmo que o caminho antigo seja diferente)
-    const deletePaths = toDelete.filter(function (path, index, arr) {
-      return path && arr.indexOf(path) === index && path !== uploaded.posterPathname && path !== uploaded.videoPathname;
+    }, { replaceId: video.id });
+    if (progress) {
+      progress.labelEl.textContent = "Salvando nova versão...";
+      progress.fill.style.width = "100%";
+    }
+    await api("/api/admin/media", {
+      method: "POST",
+      body: {
+        action: "commit-replace",
+        kind: "video",
+        id: video.id,
+        pathname: uploaded.videoPathname,
+        posterPathname: uploaded.posterPathname || null
+      }
     });
-    await api("/api/admin/media", { method: "DELETE", body: { pathnames: deletePaths } });
-    toast("Vídeo substituído com sucesso. A seção de vídeos do site já foi atualizada.", "success");
+    toast("Vídeo substituído com sucesso. Use “Desfazer substituição” para voltar à versão anterior.", "success");
   } catch (error) {
     if (card && card._progress) card._progress.wrap.hidden = true;
     toast(`Não foi possível substituir o vídeo: ${error.message}`, "error");
@@ -1005,9 +1045,10 @@ async function deleteVideo(video) {
   if (!ok) return;
   setBusy(true);
   try {
-    const pathnames = [video.pathname];
-    if (video.posterPathname) pathnames.push(video.posterPathname);
-    await api("/api/admin/media", { method: "DELETE", body: { pathnames } });
+    await api("/api/admin/media", {
+      method: "DELETE",
+      body: { items: [{ kind: "video", id: video.id }] }
+    });
     toast("Vídeo excluído com sucesso.", "success");
   } catch (error) {
     toast(error.message, "error");
@@ -1017,103 +1058,36 @@ async function deleteVideo(video) {
   }
 }
 
-/* ---------- Importação do acervo local ---------- */
-async function importCurrentMedia() {
+async function undoReplacement(kind, item) {
   if (state.busy || !state.blobConfigured) return;
-  const ok = await openConfirm({
-    title: "Importar mídias atuais",
-    text: "As 15 fotografias e os 3 vídeos atuais do site serão copiados para o armazenamento. Depois disso, você poderá substituir, excluir ou adicionar arquivos por aqui.",
-    confirmLabel: "Importar mídias",
-    danger: false
-  });
-  if (!ok) return;
-
   setBusy(true);
-  state.importing = true;
-  updateControls();
-  $("#import-panel").hidden = true;
-  $("#import-progress").hidden = false;
-  setUploadProgress("import", "Preparando importação...", 0);
-
+  const progress = item && item.id
+    ? $((kind === "photo" ? "#photos-grid" : "#videos-grid") + ` .media-card[data-id="${CSS.escape(item.id)}"]`)
+    : null;
+  const block = progress && progress._progress;
+  if (progress) progress.classList.add("is-uploading");
+  if (block) {
+    block.wrap.hidden = false;
+    block.labelEl.textContent = "Restaurando versão anterior...";
+    block.fill.style.width = "35%";
+  }
   try {
-    const latest = await api("/api/admin/media");
-    const existingPhotos = new Set((latest.photos || []).map(function (item) { return String(item.name || "").toLowerCase(); }));
-    const existingVideos = new Set((latest.videos || []).map(function (item) { return String(item.name || "").toLowerCase(); }));
-
-    const currentPhotos = Array.isArray(latest.photos) ? latest.photos.length : 0;
-    const currentVideos = Array.isArray(latest.videos) ? latest.videos.length : 0;
-    const maxPhotos = Number.isFinite(Number(latest.maxPhotos)) ? Number(latest.maxPhotos) : state.maxPhotos;
-    const maxVideos = Number.isFinite(Number(latest.maxVideos)) ? Number(latest.maxVideos) : state.maxVideos;
-    const photoSlots = Math.max(0, maxPhotos - currentPhotos);
-    const videoSlots = Math.max(0, maxVideos - currentVideos);
-
-    const steps = [];
-    LOCAL_PHOTOS.forEach(function (name) {
-      if (steps.filter(function (s) { return s.kind === "photo"; }).length >= photoSlots) return;
-      if (!existingPhotos.has(name.toLowerCase())) steps.push({ kind: "photo", name });
+    await api("/api/admin/media", {
+      method: "POST",
+      body: { action: "undo-replace", kind: kind, id: item.id }
     });
-    LOCAL_VIDEOS.forEach(function (video) {
-      if (steps.filter(function (s) { return s.kind === "video"; }).length >= videoSlots) return;
-      if (!existingVideos.has(video.file.toLowerCase())) steps.push({ kind: "video", file: video.file, poster: video.poster });
-    });
-
-    if (!steps.length) {
-      await activateMedia();
-      await loadMedia({ silent: true });
-      toast("As mídias atuais já estão no gerenciador ou o limite de vagas foi atingido.", "success");
-      return;
-    }
-
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i];
-      const basePct = (i / steps.length) * 100;
-      const span = 100 / steps.length;
-
-      if (step.kind === "photo") {
-        setUploadProgress("import", `Importando fotografia ${i + 1} de ${steps.length}: ${step.name}`, basePct);
-        const response = await fetch(`/assets/img/projetos/${step.name}`, { cache: "no-store" });
-        if (!response.ok) throw new Error(`Arquivo local não encontrado: ${step.name}`);
-        const blob = await response.blob();
-        const file = new File([blob], step.name, { type: "image/jpeg" });
-        const dims = await getImageDimensions(file);
-        const baseSafe = step.name.replace(/\.jpe?g$/i, "");
-        const dimsPart = dims && dims.width && dims.height ? `${dims.width}x${dims.height}-` : "";
-        const pathname = `${state.prefixes.photos}${Date.now()}-${randomId(6)}-${dimsPart}${baseSafe}.jpg`;
-        await uploadToBlob(pathname, file, "photo");
-      } else {
-        setUploadProgress("import", `Importando vídeo ${i + 1} de ${steps.length}: ${step.file}`, basePct);
-        const response = await fetch(`/assets/videos/${step.file}`, { cache: "no-store" });
-        if (!response.ok) throw new Error(`Vídeo local não encontrado: ${step.file}`);
-        const blob = await response.blob();
-        const file = new File([blob], step.file, { type: "video/mp4" });
-        const base = videoBaseName(file);
-        const videoPath = `${state.prefixes.videos}${base}.mp4`;
-        await uploadToBlob(videoPath, file, "video", function (percent) {
-          setUploadProgress("import", `Importando vídeo ${i + 1} de ${steps.length}: ${step.file}`, basePct + (percent / 100) * span * 0.9);
-        });
-        const posterResponse = await fetch(`/assets/img/videos/${step.poster}`, { cache: "no-store" });
-        if (posterResponse.ok) {
-          const posterBlob = await posterResponse.blob();
-          const posterFile = new File([posterBlob], step.poster, { type: "image/jpeg" });
-          await uploadToBlob(`${state.prefixes.posters}${base}.jpg`, posterFile, "poster");
-        }
-      }
-
-      setUploadProgress("import", `Importando mídias... (${i + 1}/${steps.length})`, ((i + 1) / steps.length) * 100);
-    }
-
-    await activateMedia();
-    setUploadProgress("import", "Importação concluída", 100);
-    await loadMedia({ silent: true });
-    toast("Mídias atuais importadas com sucesso. Agora você pode gerenciá-las por aqui.", "success");
+    toast(
+      kind === "photo"
+        ? "Fotografia original restaurada com sucesso. A galeria do site já foi atualizada."
+        : "Vídeo anterior restaurado com sucesso. A seção de vídeos do site já foi atualizada.",
+      "success"
+    );
   } catch (error) {
-    toast(`Não foi possível concluir a importação: ${error.message}`, "error");
-    try { await loadMedia({ silent: true }); } catch (loadError) {}
+    if (block) block.wrap.hidden = true;
+    toast(`Não foi possível desfazer a substituição: ${error.message}`, "error");
   } finally {
-    state.importing = false;
     setBusy(false);
-    $("#import-progress").hidden = true;
-    renderAll();
+    await loadMedia({ silent: true });
   }
 }
 
@@ -1253,7 +1227,6 @@ function bindEvents() {
   });
 
   // Importação
-  $("#import-btn").addEventListener("click", importCurrentMedia);
 
   // Confirm modal
   $("#confirm-ok").addEventListener("click", function () { closeConfirm(true); });

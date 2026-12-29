@@ -199,4 +199,50 @@ assert.equal(posterMatchesVideo("rr-engenharia/videos/posters/outro.jpg", persis
 assert.equal(posterMatchesVideo("rr-engenharia/videos/posters/novo.jpg", [], [{ kind: "video", pathname: "rr-engenharia/videos/novo.mp4", expiresAt: NOW + 1000 }], NOW), true);
 console.log("Extra: poster validado contra vídeo existente/reserva de vídeo");
 
+// Extra: catálogo com acervo local (itens com id, sem pathname)
+const localCatalogState = {
+  photos: Array.from({ length: 15 }, function (_, i) {
+    return { id: `foto-local-${String(i + 1).padStart(2, "0")}`, source: "local", local: `projeto-${String(i + 1).padStart(2, "0")}.jpg` };
+  }),
+  videos: Array.from({ length: 3 }, function (_, i) {
+    return { id: `video-local-${String(i + 1).padStart(2, "0")}`, source: "local", local: `video-${String(i + 1).padStart(2, "0")}.mp4` };
+  })
+};
+assert.equal(evaluateUploadPermission({ state: localCatalogState, kind: "photo", reservations: [], now: NOW }).ok, false);
+assert.equal(evaluateUploadPermission({ state: localCatalogState, kind: "video", reservations: [], now: NOW }).ok, false);
+const replaceLocal = evaluateUploadPermission({ state: localCatalogState, kind: "photo", reservations: [], now: NOW, replaceId: "foto-local-01" });
+assert.equal(replaceLocal.ok, true);
+assert.equal(replaceLocal.replacement, true);
+assert.equal(evaluateUploadPermission({ state: localCatalogState, kind: "photo", reservations: [], now: NOW, replaceId: "foto-nao-existe" }).ok, false);
+assert.equal(evaluateUploadPermission({ state: localCatalogState, kind: "video", reservations: [], now: NOW, replaceId: "foto-local-01" }).ok, false);
+const replaceRes = [{ id: "r9", kind: "photo", pathname: "rr-engenharia/fotos/nova.jpg", replacePathname: "id:foto-local-01", expiresAt: NOW + RESERVATION_TTL_MS }];
+assert.equal(evaluateUploadPermission({ state: localCatalogState, kind: "photo", reservations: replaceRes, now: NOW, replaceId: "foto-local-01" }).ok, false);
+const fourteenLocal = { photos: localCatalogState.photos.slice(0, 14), videos: localCatalogState.videos };
+const pendingAdd = [{ id: "r10", kind: "photo", pathname: "rr-engenharia/fotos/em-andamento.jpg", replacePathname: null, expiresAt: NOW + RESERVATION_TTL_MS }];
+assert.equal(evaluateUploadPermission({ state: fourteenLocal, kind: "photo", reservations: pendingAdd, now: NOW }).ok, false);
+assert.equal(evaluateUploadPermission({ state: fourteenLocal, kind: "photo", reservations: pendingAdd, now: NOW + RESERVATION_TTL_MS + 1 }).ok, true);
+console.log("Extra: catálogo local (15 fotos/3 vídeos) — adição bloqueada, substituição por id permitida sem vaga, concorrência respeitada");
+
+// Extra: visualização do acervo local sem Vercel Blob configurado
+const savedStoreId = process.env.BLOB_STORE_ID;
+const savedToken = process.env.BLOB_READ_WRITE_TOKEN;
+delete process.env.BLOB_STORE_ID;
+delete process.env.BLOB_READ_WRITE_TOKEN;
+const catalogModule = await import("../lib/mediaCatalog.mjs");
+const adminLocalView = await catalogModule.getAdminCatalogView();
+assert.equal(adminLocalView.photos.length, 15);
+assert.equal(adminLocalView.videos.length, 3);
+assert.equal(adminLocalView.maxPhotos, 15);
+assert.equal(adminLocalView.maxVideos, 3);
+assert.equal(adminLocalView.photos.every(function (p) { return p.source === "local" && p.url.startsWith("/assets/img/projetos/"); }), true);
+assert.equal(adminLocalView.videos.every(function (v) { return v.source === "local" && v.url.startsWith("/assets/videos/") && v.posterUrl.startsWith("/assets/img/videos/"); }), true);
+assert.equal(adminLocalView.photos[0].slotLabel, "Fotografia 01");
+assert.equal(adminLocalView.videos[2].slotLabel, "Vídeo 03");
+const publicLocalView = await catalogModule.getPublicCatalogView();
+assert.equal(publicLocalView.managed, false);
+assert.equal(publicLocalView.photos.length, 0);
+if (savedStoreId !== undefined) process.env.BLOB_STORE_ID = savedStoreId;
+if (savedToken !== undefined) process.env.BLOB_READ_WRITE_TOKEN = savedToken;
+console.log("Extra: painel exibe 15 fotos e 3 vídeos locais mesmo sem Blob configurado (landing mantém acervo estático)");
+
 console.log("\nTodos os cenários de limite passaram (testes unitários/simulados da lógica do servidor).");
