@@ -175,7 +175,7 @@ O site continua sendo uma landing page estática (HTML/CSS/JS puro, sem build) e
 │   ├── rateLimit.mjs         # Limite de tentativas de login por IP (5 falhas / 15 min)
 │   └── blobMedia.mjs         # Vercel Blob privado/OIDC: prefixos, tipos, limites, listagem, exclusão e URLs assinadas
 ├── scripts/
-│   ├── hash-password.mjs     # Gera ADMIN_PASSWORD_HASH (e segredo/senha aleatórios com --generate)
+│   ├── hash-password.mjs     # Gera ADMIN_USERNAME + ADMIN_PASSWORD_HASH interativamente (usuário + senha própria)
 │   ├── build-admin.mjs       # Reconstrói admin/js/blob-client.js (esbuild)
 │   ├── dev-server.mjs        # Servidor local com estáticos + funções /api
 │   └── test-auth.mjs         # Testes unitários de autenticação, rate limit e mídia
@@ -215,7 +215,7 @@ Configure em **Vercel → Project → Settings → Environment Variables** (Prod
 | Variável | Obrigatória | Descrição |
 |---|---|---|
 | `ADMIN_USERNAME` | Sim | Usuário do painel (ex.: `admin`). |
-| `ADMIN_PASSWORD_HASH` | Sim | Hash scrypt da senha. Gere com `npm run hash-password -- "suaSenhaForte"` ou `node scripts/hash-password.mjs --generate`. |
+| `ADMIN_PASSWORD_HASH` | Sim | Hash scrypt da senha. Gere interativamente com `npm run hash-password` (ou `node scripts/hash-password.mjs`), informando usuário, senha e confirmação — a saída mostra somente `ADMIN_USERNAME` e `ADMIN_PASSWORD_HASH`. |
 | `SESSION_SECRET` | Sim | Segredo aleatório com pelo menos 32 caracteres para assinar o cookie. |
 | `BLOB_STORE_ID` | Sim | ID do Vercel Blob Store **privado** conectado ao projeto (usado com OIDC). |
 | `BLOB_WEBHOOK_PUBLIC_KEY` | Sim | Chave pública do webhook do Blob, usada pelo `handleUploadPresigned` para verificar assinaturas. |
@@ -227,7 +227,7 @@ Configure em **Vercel → Project → Settings → Environment Variables** (Prod
 ### Passo a passo de ativação (uma vez)
 
 1. **Vercel Blob Store**: o store já está conectado ao projeto; confirme que ele é **privado** e que o **webhook** está habilitado na conexão do store (isso fornece `BLOB_STORE_ID` e `BLOB_WEBHOOK_PUBLIC_KEY` em Production e Preview).
-2. **Gerar credenciais do painel**: `npm install` e depois `node scripts/hash-password.mjs --generate` (guarde a senha exibida; copie `ADMIN_PASSWORD_HASH` e `SESSION_SECRET`).
+2. **Gerar credenciais do painel**: `npm install` e depois `node scripts/hash-password.mjs` (ou `npm run hash-password`). O script solicita usuário (padrão `admin`), senha escolhida por você e confirmação (digitada sem eco), e imprime somente `ADMIN_USERNAME=...` e `ADMIN_PASSWORD_HASH=...`. A senha não é gravada em nenhum arquivo. Gere o `SESSION_SECRET` separadamente com `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
 3. **Cadastrar variáveis** `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` na Vercel (Production e Preview). Confirme também `BLOB_STORE_ID` e `BLOB_WEBHOOK_PUBLIC_KEY`.
 4. **Fazer deploy** (push no GitHub/redeploy na Vercel).
 5. Acessar `https://SEU-DOMINIO/admin`, entrar com usuário/senha e clicar em **“Importar mídias atuais”** uma única vez. A partir daí, adicionar/substituir/excluir fotos e vídeos pelo painel atualiza o site automaticamente.
