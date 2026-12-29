@@ -241,8 +241,53 @@ assert.equal(adminLocalView.videos[2].slotLabel, "Vídeo 03");
 const publicLocalView = await catalogModule.getPublicCatalogView();
 assert.equal(publicLocalView.managed, false);
 assert.equal(publicLocalView.photos.length, 0);
+console.log("Extra: painel exibe 15 fotos e 3 vídeos locais mesmo sem Blob configurado (landing mantém acervo estático)");
+
+// Regressão do incidente: primeiro replace com o blob novo já enviado, mas ainda
+// sem catálogo.json e sem marcador (managed=false), não pode descartar o acervo local.
+const rawAfterUpload = {
+  managed: false,
+  photos: [{
+    pathname: "rr-engenharia/fotos/1700000000999-abc123-900x1600-nova-foto.jpg",
+    name: "nova-foto.jpg",
+    width: 900,
+    height: 1600,
+    uploadedAt: new Date().toISOString()
+  }],
+  videos: []
+};
+const baseAfterUpload = catalogModule.buildInitialCatalogFromRaw(rawAfterUpload);
+assert.equal(baseAfterUpload.managed, false);
+assert.equal(baseAfterUpload.photos.length, 15);
+assert.equal(baseAfterUpload.videos.length, 3);
+assert.equal(baseAfterUpload.photos.every(function (p) { return p.source === "local"; }), true);
+assert.equal(baseAfterUpload.videos.every(function (v) { return v.source === "local"; }), true);
+
+const replaced = catalogModule.buildReplacedCatalog(
+  { version: 1, photos: baseAfterUpload.photos, videos: baseAfterUpload.videos },
+  rawAfterUpload,
+  { kind: "photo", id: "foto-local-05", pathname: rawAfterUpload.photos[0].pathname, posterPathname: null }
+);
+assert.equal(replaced.data.photos.length, 15);
+assert.equal(replaced.data.videos.length, 3);
+assert.equal(replaced.data.photos[4].id, "foto-local-05");
+assert.equal(replaced.data.photos[4].source, "blob");
+assert.equal(replaced.data.photos[4].pathname, rawAfterUpload.photos[0].pathname);
+assert.equal(replaced.data.photos[4].previous.source, "local");
+assert.equal(replaced.data.photos[4].previous.local, "projeto-05.jpg");
+assert.equal(replaced.data.photos.filter(function (p) { return p.source === "local"; }).length, 14);
+assert.equal(replaced.data.videos.every(function (v) { return v.source === "local"; }), true);
+assert.equal(replaced.cleanup.length, 0);
+console.log("Regressão: primeiro replace sem catálogo/marcador mantém 15 fotos e 3 vídeos locais e aplica a troca apenas na posição alvo");
+
+// Legado real (marcador managed=true) continua sendo convertido em catálogo Blob
+const legacyBase = catalogModule.buildInitialCatalogFromRaw({ ...rawAfterUpload, managed: true });
+assert.equal(legacyBase.managed, true);
+assert.equal(legacyBase.photos.length, 1);
+assert.equal(legacyBase.photos[0].source, "blob");
+console.log("Regressão: estado legado com marcador (managed=true) continua reconhecido como catálogo Blob");
+
 if (savedStoreId !== undefined) process.env.BLOB_STORE_ID = savedStoreId;
 if (savedToken !== undefined) process.env.BLOB_READ_WRITE_TOKEN = savedToken;
-console.log("Extra: painel exibe 15 fotos e 3 vídeos locais mesmo sem Blob configurado (landing mantém acervo estático)");
 
 console.log("\nTodos os cenários de limite passaram (testes unitários/simulados da lógica do servidor).");
