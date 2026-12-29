@@ -149,7 +149,103 @@ Antes de publicar, atualize:
 
 ---
 
-## 8. Checklist rápido de qualidade
+## 8. Painel Administrativo (`/admin`) — arquitetura e configuração
+
+### Arquitetura escolhida (sem Supabase)
+
+O site continua sendo uma landing page estática (HTML/CSS/JS puro, sem build) e ganhou funções serverless nativas da Vercel em `/api` + um painel em `/admin`:
+
+```
+├── admin/
+│   ├── index.html            # Tela de login + dashboard (sem dados sensíveis no HTML)
+│   ├── css/admin.css         # Identidade visual RR Engenharia
+│   ├── js/admin.js           # Interface do painel (login, upload, substituição, exclusão)
+│   ├── js/blob-client.js     # Bundle do upload direto (@vercel/blob/client) gerado por esbuild
+│   └── src/blob-client-entry.js
+├── api/
+│   ├── media.mjs             # GET público: lista fotos/vídeos publicados (para a landing page)
+│   └── admin/
+│       ├── login.mjs         # POST login (scrypt + cookie de sessão + rate limit)
+│       ├── logout.mjs        # POST logout (limpa cookie)
+│       ├── session.mjs       # GET verifica sessão
+│       ├── media.mjs         # GET lista admin / POST ativa gerenciamento / DELETE remove blobs
+│       └── upload.mjs        # POST handleUpload: autoriza e emite token temporário de client upload
+├── lib/
+│   ├── auth.mjs              # Hash scrypt, token HMAC, cookies, validações e helpers
+│   ├── rateLimit.mjs         # Limite de tentativas de login por IP (5 falhas / 15 min)
+│   └── blobMedia.mjs         # Regras do Vercel Blob: prefixos, tipos, limites, listagem e exclusão
+├── scripts/
+│   ├── hash-password.mjs     # Gera ADMIN_PASSWORD_HASH (e segredo/senha aleatórios com --generate)
+│   ├── build-admin.mjs       # Reconstrói admin/js/blob-client.js (esbuild)
+│   ├── dev-server.mjs        # Servidor local com estáticos + funções /api
+│   └── test-auth.mjs         # Testes unitários de autenticação, rate limit e mídia
+├── vercel.json               # Rewrite /admin → /admin/index.html + headers no-store/noindex
+├── .env.example              # Nomes das variáveis (sem segredos reais)
+└── package.json              # Dependência: @vercel/blob (única dependência de produção)
+```
+
+**Fluxo de mídia**
+- Armazenamento persistente: **Vercel Blob**, com organização lógica `rr-engenharia/fotos/`, `rr-engenharia/videos/` e `rr-engenharia/videos/posters/`.
+- O token do Blob (`BLOB_READ_WRITE_TOKEN` ou OIDC + `BLOB_STORE_ID`) fica **exclusivamente no servidor**.
+- **Upload direto do navegador** via `@vercel/blob/client` (`handleUpload`): o servidor valida sessão, categoria, caminho, MIME e tamanho antes de emitir o token temporário; o arquivo vai direto do navegador ao Blob, sem passar pelo limite de body das funções.
+- Ao enviar/substituir/excluir, o painel chama `/api/admin/media` (activate/delete) e a landing page reflete a mudança no próximo carregamento, sem novo deploy.
+- A landing page consulta `GET /api/media`. Quando o gerenciamento foi ativado (marcador `rr-engenharia/site/initialized`), galeria e vídeos são montados a partir do Blob; caso contrário (ou se o armazenamento falhar), ela mantém o acervo local já aprovado — nada quebra.
+- O botão **“Importar mídias atuais”** (exibido uma única vez quando o Blob ainda não foi inicializado) copia as 15 fotos e os 3 vídeos locais para o Blob usando o mesmo fluxo de upload, preservando ordem, dimensões e posters. Depois disso, tudo é gerenciável no painel (incluindo substituir/excluir os 3 vídeos).
+
+**Segurança**
+- Senha armazenada apenas como hash **scrypt** (sal aleatório, comparação em tempo constante). Nenhuma senha em texto puro no código.
+- Sessão em cookie `rr_admin_session` assinado com HMAC-SHA256 (`SESSION_SECRET`), com `HttpOnly`, `SameSite=Lax`, `Secure` em HTTPS/produção e expiração configurável (padrão 8h).
+- Rate limit de login: 5 falhas em 15 min bloqueiam o IP por 15 min (memória por instância da função; na Vercel cada instância tem seu mapa — para proteção distribuída adicional, ative o Vercel Firewall/WAF).
+- Todas as rotas `/api/admin/*` (exceto login/logout/session) exigem sessão válida; operações de escrita validam `Origin`; exclusão só aceita prefixos permitidos e apenas blobs existentes; upload valida prefixo, extensão/MIME e limites (foto 25 MB, vídeo 300 MB, poster 10 MB); painel com `noindex` e `Cache-Control: no-store`.
+
+### Variáveis de ambiente (configurar na Vercel)
+
+Configure em **Vercel → Project → Settings → Environment Variables** (Production e Preview):
+
+| Variável | Obrigatória | Descrição |
+|---|---|---|
+| `ADMIN_USERNAME` | Sim | Usuário do painel (ex.: `admin`). |
+| `ADMIN_PASSWORD_HASH` | Sim | Hash scrypt da senha. Gere com `npm run hash-password -- "suaSenhaForte"` ou `node scripts/hash-password.mjs --generate`. |
+| `SESSION_SECRET` | Sim | Segredo aleatório com pelo menos 32 caracteres para assinar o cookie. |
+| `BLOB_READ_WRITE_TOKEN` | Sim (ou OIDC + `BLOB_STORE_ID`) | Token do Vercel Blob Store, criado automaticamente ao conectar o store ao projeto. |
+| `ADMIN_SESSION_HOURS` | Não | Duração da sessão em horas (padrão 8, máximo 72). |
+
+### Passo a passo de ativação (uma vez)
+
+1. **Criar o Vercel Blob Store**: Vercel Dashboard → **Storage** → **Create Database** → **Blob** → dar um nome (ex.: `rr-engenharia-media`) → conectar ao projeto (Production/Preview/Development). A Vercel adiciona `BLOB_READ_WRITE_TOKEN` automaticamente.
+2. **Gerar credenciais** localmente: `npm install` e depois `node scripts/hash-password.mjs --generate` (guarde a senha exibida; copie `ADMIN_PASSWORD_HASH` e `SESSION_SECRET`).
+3. **Cadastrar variáveis** `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` na Vercel (Production e Preview). O `BLOB_READ_WRITE_TOKEN` já terá sido criado no passo 1.
+4. **Fazer deploy** (push no GitHub/redeploy na Vercel).
+5. Acessar `https://SEU-DOMINIO/admin`, entrar com usuário/senha e clicar em **“Importar mídias atuais”** uma única vez. A partir daí, adicionar/substituir/excluir fotos e vídeos pelo painel atualiza o site automaticamente.
+
+> **Importante:** sem o Blob Store conectado, o login funciona (se usuário/hash/segredo estiverem configurados), mas o painel mostra “Armazenamento não conectado” e mantém os botões de envio desabilitados — ele não simula uploads.
+
+### Custos e limites (Vercel Hobby — gratuito)
+
+Conforme a documentação oficial da Vercel (dez/2026), o **Vercel Blob no plano Hobby** inclui por mês, sem mensalidade:
+
+- **1 GB** de armazenamento;
+- **10 GB** de transferência de dados (Blob Data Transfer);
+- **10.000** operações simples e **2.000** operações avançadas (listagens, uploads, etc.);
+- Uploads via *client upload* não consomem Fast Data Transfer da função.
+
+Os limites do Hobby são **rígidos**: ao exceder, o Blob fica bloqueado até o próximo ciclo — **não há cobrança automática/excedente**. O acervo atual (15 fotos ≈ 3,7 MB + 3 vídeos ≈ 18,9 MB + posters ≈ 0,2 MB) usa cerca de **23 MB**, muito abaixo de 1 GB; o limite de operações avançadas é suficiente para dezenas de gerenciamentos mensais. Alternativas gratuitas avaliadas: Cloudflare R2 (10 GB grátis, porém exige conta/binding e API próprios, mais complexo que o Blob nativo) e UploadThing (terceiro, limite menor); Supabase foi descartado por regra do projeto. O Vercel Blob é a opção nativa, sem custo obrigatório no Hobby e a mais simples para o cliente.
+
+### Desenvolvimento local
+
+```bash
+npm install
+cp .env.example .env.local      # preencha ADMIN_USERNAME, ADMIN_PASSWORD_HASH, SESSION_SECRET (e BLOB_READ_WRITE_TOKEN para testar uploads)
+npm run dev                     # http://127.0.0.1:3000  |  http://127.0.0.1:3000/admin
+npm run test:auth               # testes unitários (senha, sessão, rate limit, validação de upload, mídia)
+npm run build:admin             # só se alterar admin/src/blob-client-entry.js
+```
+
+Para testar uploads/exclusão de verdade localmente é necessário copiar o `BLOB_READ_WRITE_TOKEN` de um Blob Store conectado (Vercel → Storage → seu store → `.env.local`). Sem token, o painel mostra o estado “não conectado”.
+
+---
+
+## 9. Checklist rápido de qualidade
 
 - [x] Header sticky com barra de progresso de rolagem e menu responsivo (drawer no mobile).
 - [x] Hero com foto real tratada por efeitos visuais (correção de cor, gradientes azul-marinho/ciano, grade técnica, brilho animado, vinheta), Ken Burns, parallax leve, título com digitação contínua e botões animados.
@@ -167,3 +263,7 @@ Antes de publicar, atualize:
 - [x] Lazy loading de imagens, animações com `transform`/`opacity`, fallback sem JavaScript e efeitos ativos em qualquer configuração do sistema (inclusive quando o Windows informa `prefers-reduced-motion`, conforme solicitado).
 - [x] Cabeçalho exibindo somente a logomarca original do cliente; rodapé com a logomarca completa em branco, ampliada e com destaque sobre o azul-marinho.
 - [x] Testado em desktop (1440px) e mobile (390px) sem overflow horizontal.
+- [x] Painel `/admin` com login por usuário/senha (hash scrypt), cookie de sessão HttpOnly/SameSite/Secure, logout, rate limit e proteção de todas as rotas `/api/admin/*`.
+- [x] Mídias no Vercel Blob (`rr-engenharia/fotos/` e `rr-engenharia/videos/`) com upload direto via `@vercel/blob/client`, validação de MIME/tamanho/caminho no servidor, pré-visualização, progresso, substituição e exclusão com confirmação.
+- [x] Landing page carrega a lista atualizada de fotos e vídeos via `/api/media`, mantendo o acervo local como fallback quando o painel ainda não foi ativado.
+- [ ] **Ação externa necessária:** criar o Vercel Blob Store, cadastrar `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` (e o token do Blob) na Vercel e clicar em “Importar mídias atuais” no painel — sem isso o upload real permanece desabilitado.

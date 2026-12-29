@@ -2409,3 +2409,36 @@ a.contact-card:hover .contact-card__icon {
   .hero__highlights li { font-size: 0.82rem; }
   .btn--lg { padding: 15px 20px; font-size: 0.82rem; }
 }
+
+/* ---------- Estados dinâmicos da mídia pública (painel administrativo) ---------- */
+.gallery__empty {
+  column-span: all;
+  margin: 0;
+  padding: 38px 24px;
+  border: 1px dashed rgba(36, 41, 105, 0.22);
+  border-radius: 14px;
+  background: #fafbfe;
+  text-align: center;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+.videos__empty {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+  padding: 34px 24px;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  text-align: center;
+  font-size: 0.95rem;
+  color: rgba(255, 255, 255, 0.72);
+}
+.video-card__poster-fallback {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(70% 55% at 70% 20%, rgba(78, 190, 238, 0.24), transparent 65%),
+    linear-gradient(160deg, var(--navy-soft) 0%, var(--navy-deep) 100%);
+}

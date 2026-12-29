@@ -175,38 +175,45 @@
   /* ---------------------------------------------------------
      Stagger: calcula atrasos progressivos dentro de cada grupo
   --------------------------------------------------------- */
+  function assignGalleryDelays(container, step) {
+    var items = $$(".reveal", container).filter(function (el) {
+      return el.closest("[data-stagger]") === container;
+    });
+    // Galeria em colunas (masonry): o atraso é por coluna, para que a
+    // primeira fotografia de cada coluna apareça em conjunto.
+    var columns = [];
+    items.forEach(function (el) {
+      var rect = el.getBoundingClientRect();
+      var centerX = rect.left + rect.width / 2;
+      var column = null;
+      for (var i = 0; i < columns.length; i++) {
+        if (Math.abs(columns[i].centerX - centerX) < 60) {
+          column = columns[i];
+          break;
+        }
+      }
+      if (!column) {
+        column = { centerX: centerX, count: 0 };
+        columns.push(column);
+      }
+      el.style.setProperty("--delay", (column.count * step) + "ms");
+      column.count++;
+    });
+  }
+
   function initStagger() {
     $$("[data-stagger]").forEach(function (container) {
       var step = parseInt(container.getAttribute("data-stagger"), 10);
       if (!step || step < 0) step = 80;
-      var items = $$(".reveal", container).filter(function (el) {
-        return el.closest("[data-stagger]") === container;
-      });
 
-      // Galeria em colunas (masonry): o atraso é por coluna, para que a
-      // primeira fotografia de cada coluna apareça em conjunto.
       if (container.classList.contains("gallery__grid")) {
-        var columns = [];
-        items.forEach(function (el) {
-          var rect = el.getBoundingClientRect();
-          var centerX = rect.left + rect.width / 2;
-          var column = null;
-          for (var i = 0; i < columns.length; i++) {
-            if (Math.abs(columns[i].centerX - centerX) < 60) {
-              column = columns[i];
-              break;
-            }
-          }
-          if (!column) {
-            column = { centerX: centerX, count: 0 };
-            columns.push(column);
-          }
-          el.style.setProperty("--delay", (column.count * step) + "ms");
-          column.count++;
-        });
+        assignGalleryDelays(container, step);
         return;
       }
 
+      var items = $$(".reveal", container).filter(function (el) {
+        return el.closest("[data-stagger]") === container;
+      });
       items.forEach(function (el, index) {
         el.style.setProperty("--delay", (index * step) + "ms");
       });
@@ -214,28 +221,33 @@
   }
 
   /* ---------------------------------------------------------
-     Revelação suave ao rolar (variantes: up, left, right,
-     scale, fade, mask) com IntersectionObserver
+     Revelação suave ao rolar (variantes: up, down, left, right,
+     scale, fade) com IntersectionObserver reutilizável
   --------------------------------------------------------- */
-  function initReveal() {
-    var items = $$(".reveal");
-    if (!items.length) return;
+  var revealObserver = null;
 
+  function observeReveal(elements) {
+    var list = Array.prototype.slice.call(elements || []);
+    if (!list.length) return;
     if (!("IntersectionObserver" in window)) {
-      items.forEach(function (el) { el.classList.add("is-visible"); });
+      list.forEach(function (el) { el.classList.add("is-visible"); });
       return;
     }
+    if (!revealObserver) {
+      revealObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            revealObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.12, rootMargin: "0px 0px -36px 0px" });
+    }
+    list.forEach(function (el) { revealObserver.observe(el); });
+  }
 
-    var observer = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add("is-visible");
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.12, rootMargin: "0px 0px -36px 0px" });
-
-    items.forEach(function (el) { observer.observe(el); });
+  function initReveal() {
+    observeReveal($$(".reveal"));
   }
 
   /* ---------------------------------------------------------
@@ -529,9 +541,9 @@
      Galeria com lightbox (ampliação, navegação, teclado, swipe)
   --------------------------------------------------------- */
   function initGallery() {
-    var items = $$("[data-gallery]");
     var lightbox = $("#lightbox");
-    if (!items.length || !lightbox) return;
+    if (!lightbox) return;
+    function getItems() { return $$("[data-gallery]"); }
 
     var imageEl = $("#lightbox-img");
     var captionEl = $("#lightbox-caption");
@@ -545,19 +557,16 @@
     var closeTimer = null;
 
     function render(animate) {
+      var items = getItems();
       var item = items[current];
+      if (!item) return;
       var img = $("img", item);
-      var isPlaceholder = item.classList.contains("is-placeholder");
       var caption = item.dataset.caption || "Projeto";
       if (!img) return;
 
       imageEl.src = img.currentSrc || img.src;
-      imageEl.alt = isPlaceholder
-        ? caption + " — espaço reservado para fotografia real"
-        : caption + " — RR Engenharia";
-      captionEl.textContent = isPlaceholder
-        ? caption + " · espaço reservado para fotografia real"
-        : caption;
+      imageEl.alt = caption + " — RR Engenharia";
+      captionEl.textContent = caption;
       counterEl.textContent = (current + 1) + " / " + items.length;
 
       if (animate) {
@@ -596,12 +605,19 @@
     }
 
     function show(delta) {
+      var items = getItems();
+      if (!items.length) return;
       current = (current + delta + items.length) % items.length;
       render(true);
     }
 
-    items.forEach(function (item, index) {
-      item.addEventListener("click", function () { open(index); });
+    // Delegação de evento: funciona também para as fotos dinâmicas do armazenamento
+    document.addEventListener("click", function (event) {
+      var trigger = event.target && event.target.closest ? event.target.closest("[data-gallery]") : null;
+      if (!trigger) return;
+      var items = getItems();
+      var index = items.indexOf(trigger);
+      if (index >= 0) open(index);
     });
 
     $$("[data-lightbox-close]", lightbox).forEach(function (el) {
@@ -677,12 +693,13 @@
     return "";
   }
 
-  function initVideos() {
-    $$(".video-card").forEach(function (card) {
-      var frame = $(".video-card__frame", card);
-      var playBtn = $(".video-card__play", card);
-      var statusEl = $(".video-card__status", card);
-      if (!frame || !playBtn) return;
+  function setupVideoCard(card) {
+    if (!card || card.dataset.videoBound === "1") return;
+    card.dataset.videoBound = "1";
+    var frame = $(".video-card__frame", card);
+    var playBtn = $(".video-card__play", card);
+    var statusEl = $(".video-card__status", card);
+    if (!frame || !playBtn) return;
 
       function showStatus(message) {
         if (!statusEl) return;
@@ -746,7 +763,10 @@
           playPromise.catch(function () {});
         }
       });
-    });
+  }
+
+  function initVideos() {
+    $$(".video-card").forEach(setupVideoCard);
   }
 
   /* ---------------------------------------------------------
@@ -943,6 +963,182 @@
   }
 
   /* ---------------------------------------------------------
+     Mídia pública dinâmica (Vercel Blob via /api/media)
+     - Se o painel administrativo já gerenciou as mídias, a galeria
+       e os vídeos são montados a partir do armazenamento.
+     - Caso contrário (ou em falha), o acervo local do HTML é mantido.
+  --------------------------------------------------------- */
+  var DEFAULT_VIDEO_META = {
+    "video-01": { title: "Vídeo institucional", desc: "Registros em vídeo de serviços e da atuação da RR Engenharia." },
+    "video-02": { title: "Demonstração de serviços", desc: "Detalhes de execução, acabamento e iluminação em serviços realizados." },
+    "video-03": { title: "Projeto em destaque", desc: "Conheça de perto um dos projetos executados pela RR Engenharia." }
+  };
+
+  function normalizeMediaUrl(url) {
+    return typeof url === "string" && (url.indexOf("https://") === 0 || url.indexOf("/") === 0) ? url : "";
+  }
+
+  function pad2(number) {
+    return number < 10 ? "0" + number : String(number);
+  }
+
+  function renderPublicGallery(photos) {
+    var grid = $("#galeria");
+    if (!grid) return;
+    if (!photos.length) {
+      var empty = document.createElement("p");
+      empty.className = "gallery__empty";
+      empty.textContent = "Nenhuma fotografia publicada no momento.";
+      grid.replaceChildren(empty);
+      return;
+    }
+
+    var fragment = document.createDocumentFragment();
+    var index = 0;
+    photos.forEach(function (photo) {
+      var url = normalizeMediaUrl(photo && photo.url);
+      if (!url) return;
+      index++;
+      var caption = "Projeto " + pad2(index);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "gallery__item reveal reveal--scale";
+      btn.setAttribute("data-gallery", "");
+      btn.setAttribute("data-caption", caption);
+      btn.setAttribute("aria-label", "Ampliar fotografia: " + caption);
+
+      var img = document.createElement("img");
+      img.src = url;
+      img.alt = caption + " — RR Engenharia";
+      img.loading = "lazy";
+      img.decoding = "async";
+      if (Number(photo.width) > 0 && Number(photo.height) > 0) {
+        img.width = Number(photo.width);
+        img.height = Number(photo.height);
+      }
+      btn.appendChild(img);
+
+      var overlay = document.createElement("span");
+      overlay.className = "gallery__overlay";
+      overlay.setAttribute("aria-hidden", "true");
+      var tag = document.createElement("span");
+      tag.className = "gallery__tag";
+      tag.textContent = caption;
+      var zoom = document.createElement("span");
+      zoom.className = "gallery__zoom";
+      zoom.innerHTML = '<svg class="icon"><use href="#i-zoom"></use></svg>';
+      overlay.append(tag, zoom);
+      btn.appendChild(overlay);
+      fragment.appendChild(btn);
+    });
+
+    grid.replaceChildren(fragment);
+    assignGalleryDelays(grid, 90);
+    observeReveal($$(".reveal", grid));
+  }
+
+  function renderPublicVideos(videos) {
+    var grid = $(".videos__grid");
+    if (!grid) return;
+    if (!videos.length) {
+      var empty = document.createElement("p");
+      empty.className = "videos__empty";
+      empty.textContent = "Nenhum vídeo publicado no momento.";
+      grid.replaceChildren(empty);
+      return;
+    }
+
+    var revealCycle = ["reveal--left", "reveal--scale", "reveal--right"];
+    var fragment = document.createDocumentFragment();
+    var index = 0;
+
+    videos.forEach(function (video) {
+      var url = normalizeMediaUrl(video && video.url);
+      if (!url) return;
+      index++;
+      var pad = pad2(index);
+      var name = String(video.name || "");
+      var keyMatch = name.match(/^(video-0[123])/i);
+      var meta = keyMatch ? DEFAULT_VIDEO_META[keyMatch[1].toLowerCase()] : null;
+      var title = meta ? meta.title : "Vídeo " + pad;
+      var desc = meta ? meta.desc : "Registro em vídeo de serviços e projetos da RR Engenharia.";
+
+      var card = document.createElement("article");
+      card.className = "video-card reveal " + revealCycle[(index - 1) % revealCycle.length];
+      card.dataset.title = title;
+      card.dataset.video = url;
+      card.dataset.youtube = "";
+
+      var frame = document.createElement("div");
+      frame.className = "video-card__frame";
+      var posterUrl = normalizeMediaUrl(video.posterUrl);
+      if (posterUrl) {
+        var img = document.createElement("img");
+        img.src = posterUrl;
+        img.alt = title + " — RR Engenharia";
+        img.loading = "lazy";
+        img.decoding = "async";
+        frame.appendChild(img);
+      } else {
+        var fallback = document.createElement("div");
+        fallback.className = "video-card__poster-fallback";
+        frame.appendChild(fallback);
+      }
+
+      var play = document.createElement("button");
+      play.type = "button";
+      play.className = "video-card__play";
+      play.setAttribute("aria-label", "Reproduzir vídeo " + pad + " — " + title);
+      play.innerHTML = '<svg class="icon icon--fill" aria-hidden="true"><use href="#i-play"></use></svg>';
+
+      var status = document.createElement("p");
+      status.className = "video-card__status";
+      status.setAttribute("role", "status");
+      status.hidden = true;
+
+      frame.append(play, status);
+
+      var metaWrap = document.createElement("div");
+      metaWrap.className = "video-card__meta";
+      var tag = document.createElement("span");
+      tag.className = "video-card__tag";
+      tag.textContent = "Vídeo " + pad;
+      var heading = document.createElement("h3");
+      heading.textContent = title;
+      var paragraph = document.createElement("p");
+      paragraph.textContent = desc;
+      metaWrap.append(tag, heading, paragraph);
+
+      card.append(frame, metaWrap);
+      fragment.appendChild(card);
+    });
+
+    grid.replaceChildren(fragment);
+    var cards = $$(".video-card", grid);
+    cards.forEach(function (card, i) {
+      card.style.setProperty("--delay", (i * 150) + "ms");
+      setupVideoCard(card);
+    });
+    observeReveal(cards);
+  }
+
+  function initPublicMedia() {
+    if (location.protocol !== "http:" && location.protocol !== "https:") return;
+    if (typeof fetch !== "function") return;
+    fetch("/api/media?ts=" + Date.now(), {
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    })
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (data) {
+        if (!data || !data.configured || !data.managed) return;
+        if (Array.isArray(data.photos)) renderPublicGallery(data.photos);
+        if (Array.isArray(data.videos)) renderPublicVideos(data.videos);
+      })
+      .catch(function () { /* mantém o acervo local */ });
+  }
+
+  /* ---------------------------------------------------------
      Inicialização
   --------------------------------------------------------- */
   initYear();
@@ -957,4 +1153,5 @@
   initVideos();
   initServiceLinks();
   initForm();
+  initPublicMedia();
 })();

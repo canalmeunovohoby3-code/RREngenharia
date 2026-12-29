@@ -1,0 +1,21 @@
+{
+  "name": "rr-engenharia-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Landing page e painel administrativo da RR Engenharia",
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "build:admin": "node scripts/build-admin.mjs",
+    "hash-password": "node scripts/hash-password.mjs",
+    "test:auth": "node scripts/test-auth.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@vercel/blob": "^3.0.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
