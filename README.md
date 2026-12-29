@@ -27,7 +27,7 @@ Abra o arquivo `index.html` diretamente no navegador ou publique a pasta em qual
 │   ├── img/
 │   │   ├── favicon.svg
 │   │   ├── logo/              # ← logomarca oficial (marca no cabeçalho + versão branca no rodapé)
-│   │   ├── hero/              # ← imagem principal (hero-principal)
+│   │   ├── hero/              # ← foto principal aplicada (hero-principal.jpg)
 │   │   ├── projetos/          # ← 15 fotografias reais (projeto-01..15.jpg)
 │   │   ├── videos/            # ← 3 posters reais dos vídeos (video-01..03.jpg)
 │   │   └── og/og-image.jpg    # imagem de compartilhamento (Open Graph)
@@ -35,13 +35,13 @@ Abra o arquivo `index.html` diretamente no navegador ou publique a pasta em qual
 └── README.md
 ```
 
-> **Mídia aplicada:** as 15 fotografias e os 3 vídeos reais do cliente já estão inseridos na galeria e na seção de vídeos. Na seção **Sobre a RR Engenharia**, o espaço visual exibe a **logomarca oficial** (`assets/img/logo/logo-rr-sobre.png`) em um painel com a identidade visual. O único placeholder restante é `assets/img/hero/hero-placeholder.svg` (substituído automaticamente ao adicionar `hero/hero-principal.jpg`).
+> **Mídia 100% aplicada (sem placeholders):** a foto do hero (`FOTO HERO.png` → `assets/img/hero/hero-principal.jpg`), as 15 fotografias da galeria, os 3 vídeos verticais com posters reais e a logomarca oficial (cabeçalho, rodapé em branco e painel da seção Sobre) já estão inseridos e referenciados diretamente no `index.html`.
 
 ---
 
 ## 3. Substituição de mídia
 
-Para o **hero**, o site procura automaticamente uma versão real com o mesmo nome-base do placeholder (`hero/hero-principal.jpg`; extensões aceitas: `.jpg`, `.jpeg`, `.webp`, `.png`), sem editar o HTML. As fotografias da galeria e os vídeos são referenciados diretamente no `index.html` pelos nomes indicados abaixo.
+Todas as mídias são referenciadas diretamente no `index.html` pelos nomes indicados abaixo — para trocar, substitua o arquivo mantendo o mesmo nome (e, se mudar a proporção, atualize `width`/`height` no HTML).
 
 ### Logomarca (já aplicada)
 
@@ -74,9 +74,9 @@ Os 9 cards de serviços **não utilizam fotografias individuais**: são composto
 
 | Uso | Onde salvar | Nome do arquivo |
 |---|---|---|
-| Hero (primeira dobra) | `assets/img/hero/` | `hero-principal.jpg` |
+| Hero (primeira dobra) | `assets/img/hero/` | `hero-principal.jpg` (1280×768, já aplicada a partir de `FOTO HERO.png`) |
 
-- Hero: fotografia horizontal de fachada predial, edifício moderno ou manutenção de estruturas (ex.: 1920×1080 px). A imagem recebe uma camada azul-marinho escura para garantir leitura do texto.
+- **Hero**: a fotografia recebe tratamento visual em CSS — correção de cor (`filter`), camadas de gradiente azul-marinho/ciano, tinta suave com `mix-blend-mode`, grade técnica, brilho ciano animado, vinheta, parallax leve na rolagem e movimento Ken Burns contínuo — para integrar a imagem à identidade sem exibi-la “crua”. Para trocar, substitua `hero-principal.jpg` mantendo uma foto horizontal.
 - Seção **Sobre a RR Engenharia**: exibe a logomarca oficial em painel gráfico (`assets/img/logo/logo-rr-sobre.png`).
 - Os posters dos vídeos (`assets/img/videos/video-01.jpg`, `video-02.jpg`, `video-03.jpg`) já são frames reais dos vídeos aplicados.
 
@@ -152,7 +152,7 @@ Antes de publicar, atualize:
 ## 8. Checklist rápido de qualidade
 
 - [x] Header sticky com barra de progresso de rolagem e menu responsivo (drawer no mobile).
-- [x] Hero com título em efeito de digitação contínua, botões animados, imagem com movimento suave e parallax leve.
+- [x] Hero com foto real tratada por efeitos visuais (correção de cor, gradientes azul-marinho/ciano, grade técnica, brilho animado, vinheta), Ken Burns, parallax leve, título com digitação contínua e botões animados.
 - [x] Títulos principais de todas as seções com efeito de máquina de escrever: digitação caractere por caractere, pausa, apagamento progressivo e reinício automático em ciclo infinito, com cursor discreto.
 - [x] Sobre com destaques institucionais (sem números ou certificações inventados) e imagem com entrada lateral e profundidade.
 - [x] 9 cards de serviços com ícones vetoriais, numeração gráfica, efeitos de hover e botão de orçamento direto no WhatsApp (mensagem personalizada por serviço).

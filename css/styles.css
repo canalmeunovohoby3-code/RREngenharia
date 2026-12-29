@@ -591,6 +591,15 @@ input, textarea, select { font: inherit; }
   background: var(--navy-deep);
   color: #fff;
   overflow: hidden;
+  isolation: isolate;
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(125% 105% at 50% 42%, transparent 52%, rgba(9, 12, 34, 0.58) 100%);
 }
 .hero__media {
   position: absolute;
@@ -600,12 +609,21 @@ input, textarea, select { font: inherit; }
   bottom: -14%;
   will-change: transform;
 }
+.hero__media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgba(36, 41, 105, 0.55) 0%, rgba(36, 41, 105, 0.12) 48%, rgba(78, 190, 238, 0.22) 100%);
+  mix-blend-mode: soft-light;
+}
 .hero__img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 40%;
+  object-position: center 42%;
   transform: scale(1.04);
+  filter: saturate(0.78) contrast(1.1) brightness(0.94);
   animation: hero-kenburns 22s ease-in-out infinite alternate;
 }
 @keyframes hero-kenburns {
@@ -617,8 +635,42 @@ input, textarea, select { font: inherit; }
   inset: 0;
   z-index: 1;
   background:
-    linear-gradient(90deg, rgba(16, 20, 58, 0.97) 0%, rgba(23, 27, 71, 0.9) 38%, rgba(23, 27, 71, 0.52) 78%, rgba(23, 27, 71, 0.45) 100%),
-    linear-gradient(180deg, rgba(16, 20, 58, 0.35) 0%, transparent 30%, rgba(16, 20, 58, 0.45) 100%);
+    radial-gradient(58% 82% at 84% 26%, rgba(78, 190, 238, 0.24), transparent 62%),
+    linear-gradient(90deg, rgba(16, 20, 58, 0.97) 0%, rgba(18, 23, 62, 0.9) 34%, rgba(23, 27, 71, 0.58) 64%, rgba(23, 27, 71, 0.36) 100%),
+    linear-gradient(180deg, rgba(16, 20, 58, 0.42) 0%, rgba(16, 20, 58, 0.05) 32%, rgba(16, 20, 58, 0.64) 100%),
+    linear-gradient(118deg, rgba(36, 41, 105, 0.5) 0%, rgba(36, 41, 105, 0.1) 46%, rgba(78, 190, 238, 0.2) 100%);
+}
+/* Grade técnica + brilho suave sobre a fotografia do hero */
+.hero__grid {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.5;
+  background-image:
+    linear-gradient(rgba(78, 190, 238, 0.1) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(78, 190, 238, 0.1) 1px, transparent 1px);
+  background-size: 72px 72px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.4) 42%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.4) 42%, #000 100%);
+}
+.hero__sheen {
+  position: absolute;
+  z-index: 1;
+  top: -25%;
+  right: -8%;
+  width: 58%;
+  height: 150%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(78, 190, 238, 0.34), rgba(78, 190, 238, 0.08) 55%, transparent 75%);
+  filter: blur(6px);
+  mix-blend-mode: screen;
+  animation: hero-sheen 9s ease-in-out infinite alternate;
+}
+@keyframes hero-sheen {
+  from { transform: translate3d(-4%, -2%, 0) scale(0.92); opacity: 0.55; }
+  to { transform: translate3d(4%, 3%, 0) scale(1.08); opacity: 0.9; }
 }
 /* Elementos gráficos decorativos do hero */
 .hero__deco {
