@@ -1,3 +1,3 @@
-// Entrada do bundle do cliente de upload direto da Vercel Blob.
+// Entrada do bundle do cliente de upload presigned da Vercel Blob.
 // Reexporta apenas o necessário para o navegador (sem segredos).
-export { upload } from "@vercel/blob/client";
+export { uploadPresigned } from "@vercel/blob/client";

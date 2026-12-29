@@ -1,4 +1,4 @@
-import { upload } from "./blob-client.js";
+import { uploadPresigned } from "./blob-client.js";
 
 /* =========================================================
    RR ENGENHARIA — PAINEL ADMINISTRATIVO (frontend)
@@ -128,8 +128,8 @@ async function uploadToBlob(pathname, body, category, onProgress, extraPayload) 
   if (!contentType && category === "poster") contentType = "image/jpeg";
   if (!contentType) contentType = category === "video" ? "video/mp4" : "image/jpeg";
   const clientPayload = Object.assign({ category }, extraPayload || {});
-  return upload(pathname, body, {
-    access: "public",
+  return uploadPresigned(pathname, body, {
+    access: "private",
     handleUploadUrl: "/api/admin/upload",
     clientPayload: JSON.stringify(clientPayload),
     contentType,

@@ -160,20 +160,20 @@ O site continua sendo uma landing page estática (HTML/CSS/JS puro, sem build) e
 │   ├── index.html            # Tela de login + dashboard (sem dados sensíveis no HTML)
 │   ├── css/admin.css         # Identidade visual RR Engenharia
 │   ├── js/admin.js           # Interface do painel (login, upload, substituição, exclusão)
-│   ├── js/blob-client.js     # Bundle do upload direto (@vercel/blob/client) gerado por esbuild
+│   ├── js/blob-client.js     # Bundle do upload presigned (@vercel/blob/client uploadPresigned) gerado por esbuild
 │   └── src/blob-client-entry.js
 ├── api/
-│   ├── media.mjs             # GET público: lista fotos/vídeos publicados (para a landing page)
+│   ├── media.mjs             # GET público: lista atualizada com URLs assinadas de leitura (blobs privados)
 │   └── admin/
 │       ├── login.mjs         # POST login (scrypt + cookie de sessão + rate limit)
 │       ├── logout.mjs        # POST logout (limpa cookie)
 │       ├── session.mjs       # GET verifica sessão
 │       ├── media.mjs         # GET lista admin / POST ativa gerenciamento / DELETE remove blobs
-│       └── upload.mjs        # POST handleUpload: autoriza e emite token temporário de client upload
+│       └── upload.mjs        # POST handleUploadPresigned + issueSignedToken (OIDC): autoriza e emite URL PUT presignada
 ├── lib/
 │   ├── auth.mjs              # Hash scrypt, token HMAC, cookies, validações e helpers
 │   ├── rateLimit.mjs         # Limite de tentativas de login por IP (5 falhas / 15 min)
-│   └── blobMedia.mjs         # Regras do Vercel Blob: prefixos, tipos, limites, listagem e exclusão
+│   └── blobMedia.mjs         # Vercel Blob privado/OIDC: prefixos, tipos, limites, listagem, exclusão e URLs assinadas
 ├── scripts/
 │   ├── hash-password.mjs     # Gera ADMIN_PASSWORD_HASH (e segredo/senha aleatórios com --generate)
 │   ├── build-admin.mjs       # Reconstrói admin/js/blob-client.js (esbuild)
@@ -185,26 +185,28 @@ O site continua sendo uma landing page estática (HTML/CSS/JS puro, sem build) e
 ```
 
 **Fluxo de mídia**
-- Armazenamento persistente: **Vercel Blob**, com organização lógica `rr-engenharia/fotos/`, `rr-engenharia/videos/` e `rr-engenharia/videos/posters/`.
-- O token do Blob (`BLOB_READ_WRITE_TOKEN` ou OIDC + `BLOB_STORE_ID`) fica **exclusivamente no servidor**.
-- **Upload direto do navegador** via `@vercel/blob/client` (`handleUpload`): o servidor valida sessão, categoria, caminho, MIME e tamanho antes de emitir o token temporário; o arquivo vai direto do navegador ao Blob, sem passar pelo limite de body das funções.
+- Armazenamento persistente: **Vercel Blob privado**, com organização lógica `rr-engenharia/fotos/`, `rr-engenharia/videos/` e `rr-engenharia/videos/posters/`. Todos os blobs são gravados/lidos com `access: "private"`.
+- **Autenticação OIDC**: o SDK usa `VERCEL_OIDC_TOKEN` (injetado e rotacionado pela Vercel) + `BLOB_STORE_ID`; **não é necessário nem solicitado `BLOB_READ_WRITE_TOKEN`**.
+- **Upload direto do navegador com uploads presigned**: o painel usa `uploadPresigned()` de `@vercel/blob/client`; o servidor (`api/admin/upload.mjs`) usa `handleUploadPresigned()` com `issueSignedToken({ pathname, operations: ["put"], allowedContentTypes, maximumSizeInBytes })`, valida sessão, categoria, caminho, MIME/tamanho e vagas (15 fotos / 3 vídeos) antes de devolver a URL `PUT` presignada. O arquivo vai direto do navegador ao Blob. O webhook é verificado com `BLOB_WEBHOOK_PUBLIC_KEY`.
+- **Entrega segura ao público**: como o armazenamento é privado, `GET /api/media` e `GET /api/admin/media` geram **URLs assinadas de leitura (GET)** de curta duração (12h) com `issueSignedToken` + `presignUrl` (`operation: "get"`, `access: "private"`) para cada foto, vídeo e poster. O navegador do visitante carrega imagens e vídeos diretamente do Blob via URLs assinadas, sem expor token e sem proxy de bytes pela função; ao recarregar a página novas URLs são emitidas.
 - Ao enviar/substituir/excluir, o painel chama `/api/admin/media` (activate/delete) e a landing page reflete a mudança no próximo carregamento, sem novo deploy.
 - A landing page consulta `GET /api/media`. Quando o gerenciamento foi ativado (marcador `rr-engenharia/site/initialized`), galeria e vídeos são montados a partir do Blob; caso contrário (ou se o armazenamento falhar), ela mantém o acervo local já aprovado — nada quebra.
-- O botão **“Importar mídias atuais”** (exibido uma única vez quando o Blob ainda não foi inicializado) copia as 15 fotos e os 3 vídeos locais para o Blob usando o mesmo fluxo de upload, preservando ordem, dimensões e posters. Depois disso, tudo é gerenciável no painel (incluindo substituir/excluir os 3 vídeos).
+- O botão **“Importar mídias atuais”** (exibido uma única vez quando o Blob ainda não foi inicializado) copia as 15 fotos e os 3 vídeos locais para o Blob usando o mesmo fluxo de upload presigned, preservando ordem, dimensões e posters. Depois disso, tudo é gerenciável no painel (incluindo substituir/excluir os 3 vídeos).
 
 **Segurança**
 - Senha armazenada apenas como hash **scrypt** (sal aleatório, comparação em tempo constante). Nenhuma senha em texto puro no código.
 - Sessão em cookie `rr_admin_session` assinado com HMAC-SHA256 (`SESSION_SECRET`), com `HttpOnly`, `SameSite=Lax`, `Secure` em HTTPS/produção e expiração configurável (padrão 8h).
 - Rate limit de login: 5 falhas em 15 min bloqueiam o IP por 15 min (memória por instância da função; na Vercel cada instância tem seu mapa — para proteção distribuída adicional, ative o Vercel Firewall/WAF).
-- Todas as rotas `/api/admin/*` (exceto login/logout/session) exigem sessão válida; operações de escrita validam `Origin`; exclusão só aceita prefixos permitidos e apenas blobs existentes; upload valida prefixo, extensão/MIME e limites (foto 15 MB, vídeo 100 MB, poster 10 MB); painel com `noindex` e `Cache-Control: no-store`.
+- Todas as rotas `/api/admin/*` (exceto login/logout/session) exigem sessão válida; operações de escrita validam `Origin`; exclusão só aceita prefixos permitidos e apenas blobs existentes; upload presigned valida prefixo, extensão/MIME e limites (foto 15 MB, vídeo 100 MB, poster 10 MB) na emissão da URL e na delegação assinada; painel com `noindex` e `Cache-Control: no-store`.
+- Armazenamento privado: nenhum blob é público; a leitura pública usa URLs assinadas de curta duração (12h) geradas no servidor; o token de assinatura nunca é enviado ao navegador; o upload usa URL `PUT` presignada com escopo de pathname, MIME, tamanho e validade de 15 minutos.
 
 **Limites de quantidade e integridade (15 fotos / 3 vídeos)**
 - O painel mostra permanentemente `fotos: X/15` e `vídeos: Y/3` (cards de resumo e cabeçalhos das seções), atualizados a cada envio/exclusão; ao atingir o limite, exibe “Você atingiu o limite de fotos/vídeos. Exclua ... para adicionar ...” e desabilita o botão de adicionar, mantendo todos os arquivos visíveis e as ações de substituir/excluir ativas.
 - No navegador, a seleção de arquivos é limitada às vagas livres (fotos/vídeos já cadastrados + fila atual); o excedente é descartado com aviso de quantos arquivos ainda podem ser enviados.
-- No servidor, a contagem é sempre feita pela **listagem real do Vercel Blob** (nunca pela contagem enviada pelo navegador). Antes de emitir cada token de upload, `reserveUploadSlot` relê os blobs e grava uma **reserva temporária** em `rr-engenharia/site/quota.json` (blob privado) usando **concorrência otimista por ETag/`ifMatch`**: se duas requisições simultâneas tentarem usar a última vaga, apenas uma grava a reserva; a outra relê o estado e é bloqueada com HTTP 409.
+- No servidor, a contagem é sempre feita pela **listagem real do Vercel Blob** (nunca pela contagem enviada pelo navegador). Antes de emitir cada URL de upload presignada, `reserveUploadSlot` relê os blobs e grava uma **reserva temporária** em `rr-engenharia/site/quota.json` (blob privado) usando **concorrência otimista por ETag/`ifMatch`**: se duas requisições simultâneas tentarem usar a última vaga, apenas uma grava a reserva; a outra relê o estado e é bloqueada com HTTP 409.
 - Reservas expiram em 20 min, reservas cujo arquivo já apareceu no Blob não contam em dobro e reservas de substituição não consomem vaga. **Substituir** envia `replacePathname` no payload: o servidor valida que o arquivo antigo existe no mesmo tipo e autoriza o upload mesmo com o limite atingido, sem consumir vaga; a troca do arquivo antigo é concluída em seguida pelo painel. **Excluir** libera a vaga automaticamente porque a contagem vem dos blobs.
 - Posters só são autorizados se corresponderem a um vídeo existente (ou a uma reserva de vídeo em andamento).
-- Extensão, MIME e tamanho são validados no servidor pelas restrições do token (`allowedContentTypes`, `maximumSizeInBytes`) e pela validação de caminho; qualquer requisição direta à API sem sessão administrativa recebe 401 e, sem vaga, 409.
+- Extensão, MIME e tamanho são validados no servidor pela validação de caminho e pelas restrições da delegação/URL presignada (`allowedContentTypes`, `maximumSizeInBytes` embutidos no token assinado de `issueSignedToken` e no `urlOptions`); qualquer requisição direta à API sem sessão administrativa recebe 401 e, sem vaga, 409.
 
 ### Variáveis de ambiente (configurar na Vercel)
 
@@ -215,18 +217,22 @@ Configure em **Vercel → Project → Settings → Environment Variables** (Prod
 | `ADMIN_USERNAME` | Sim | Usuário do painel (ex.: `admin`). |
 | `ADMIN_PASSWORD_HASH` | Sim | Hash scrypt da senha. Gere com `npm run hash-password -- "suaSenhaForte"` ou `node scripts/hash-password.mjs --generate`. |
 | `SESSION_SECRET` | Sim | Segredo aleatório com pelo menos 32 caracteres para assinar o cookie. |
-| `BLOB_READ_WRITE_TOKEN` | Sim (ou OIDC + `BLOB_STORE_ID`) | Token do Vercel Blob Store, criado automaticamente ao conectar o store ao projeto. |
+| `BLOB_STORE_ID` | Sim | ID do Vercel Blob Store **privado** conectado ao projeto (usado com OIDC). |
+| `BLOB_WEBHOOK_PUBLIC_KEY` | Sim | Chave pública do webhook do Blob, usada pelo `handleUploadPresigned` para verificar assinaturas. |
+| `VERCEL_OIDC_TOKEN` | Automática | Injetada e rotacionada pela Vercel em Production/Preview. Em desenvolvimento local, baixe com `vercel env pull .env.local`. |
 | `ADMIN_SESSION_HOURS` | Não | Duração da sessão em horas (padrão 8, máximo 72). |
+
+> `BLOB_READ_WRITE_TOKEN` **não é necessário** nesta arquitetura: toda a integração (listagem, leitura, gravação, exclusão, uploads presigned e URLs assinadas) autentica via OIDC (`VERCEL_OIDC_TOKEN` + `BLOB_STORE_ID`). O código mantém apenas compatibilidade passiva caso um token legado já exista no ambiente.
 
 ### Passo a passo de ativação (uma vez)
 
-1. **Criar o Vercel Blob Store**: Vercel Dashboard → **Storage** → **Create Database** → **Blob** → dar um nome (ex.: `rr-engenharia-media`) → conectar ao projeto (Production/Preview/Development). A Vercel adiciona `BLOB_READ_WRITE_TOKEN` automaticamente.
-2. **Gerar credenciais** localmente: `npm install` e depois `node scripts/hash-password.mjs --generate` (guarde a senha exibida; copie `ADMIN_PASSWORD_HASH` e `SESSION_SECRET`).
-3. **Cadastrar variáveis** `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` na Vercel (Production e Preview). O `BLOB_READ_WRITE_TOKEN` já terá sido criado no passo 1.
+1. **Vercel Blob Store**: o store já está conectado ao projeto; confirme que ele é **privado** e que o **webhook** está habilitado na conexão do store (isso fornece `BLOB_STORE_ID` e `BLOB_WEBHOOK_PUBLIC_KEY` em Production e Preview).
+2. **Gerar credenciais do painel**: `npm install` e depois `node scripts/hash-password.mjs --generate` (guarde a senha exibida; copie `ADMIN_PASSWORD_HASH` e `SESSION_SECRET`).
+3. **Cadastrar variáveis** `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` na Vercel (Production e Preview). Confirme também `BLOB_STORE_ID` e `BLOB_WEBHOOK_PUBLIC_KEY`.
 4. **Fazer deploy** (push no GitHub/redeploy na Vercel).
 5. Acessar `https://SEU-DOMINIO/admin`, entrar com usuário/senha e clicar em **“Importar mídias atuais”** uma única vez. A partir daí, adicionar/substituir/excluir fotos e vídeos pelo painel atualiza o site automaticamente.
 
-> **Importante:** sem o Blob Store conectado, o login funciona (se usuário/hash/segredo estiverem configurados), mas o painel mostra “Armazenamento não conectado” e mantém os botões de envio desabilitados — ele não simula uploads.
+> **Importante:** sem o store/OIDC configurado, o login funciona (se usuário/hash/segredo estiverem configurados), mas o painel mostra “Armazenamento não conectado” e mantém os botões de envio desabilitados — ele não simula uploads.
 
 ### Custos e limites (Vercel Hobby — gratuito)
 
@@ -243,14 +249,15 @@ Os limites do Hobby são **rígidos**: ao exceder, o Blob fica bloqueado até o 
 
 ```bash
 npm install
-cp .env.example .env.local      # preencha ADMIN_USERNAME, ADMIN_PASSWORD_HASH, SESSION_SECRET (e BLOB_READ_WRITE_TOKEN para testar uploads)
+cp .env.example .env.local      # preencha ADMIN_USERNAME, ADMIN_PASSWORD_HASH, SESSION_SECRET e BLOB_STORE_ID/BLOB_WEBHOOK_PUBLIC_KEY
+vercel env pull .env.local      # baixa o VERCEL_OIDC_TOKEN para desenvolvimento local (mesmo .env.local)
 npm run dev                     # http://127.0.0.1:3000  |  http://127.0.0.1:3000/admin
 npm run test:auth               # testes unitários (senha, sessão, rate limit, validação de upload, mídia)
 npm run test:limits             # testes unitários/simulados dos limites (15 fotos, 3 vídeos, 15 MB, 100 MB, concorrência, substituição)
 npm run build:admin             # só se alterar admin/src/blob-client-entry.js
 ```
 
-Para testar uploads/exclusão de verdade localmente é necessário copiar o `BLOB_READ_WRITE_TOKEN` de um Blob Store conectado (Vercel → Storage → seu store → `.env.local`). Sem token, o painel mostra o estado “não conectado”.
+Para testar uploads/exclusão/URLs assinadas de verdade localmente é necessário `BLOB_STORE_ID` + `VERCEL_OIDC_TOKEN` (via `vercel env pull`) e `BLOB_WEBHOOK_PUBLIC_KEY` de um Blob Store privado conectado. Sem essas variáveis, o painel mostra o estado “não conectado”. Os uploads presigned usam OIDC; não é necessário `BLOB_READ_WRITE_TOKEN`.
 
 **Classificação dos testes:** `test:auth` e `test:limits` são testes **unitários/simulados** (validam a lógica de servidor sem chamar o Blob real). Os testes de login/sessão/rate limit/proteção de rotas e de UI do painel foram executados **localmente** contra `scripts/dev-server.mjs` (com dados de mídia simulados no navegador). **Testes reais de integração com o Vercel Blob** (upload, substituição, exclusão e importação) só podem ser executados após conectar um Blob Store e configurar as variáveis na Vercel.
 
@@ -279,4 +286,5 @@ Para testar uploads/exclusão de verdade localmente é necessário copiar o `BLO
 - [x] Landing page carrega a lista atualizada de fotos e vídeos via `/api/media`, mantendo o acervo local como fallback quando o painel ainda não foi ativado.
 - [x] Limites de **15 fotos** e **3 vídeos** aplicados no frontend e no servidor (contagem real no Blob + reservas atômicas por ETag contra uploads simultâneos), indicadores `X/15` e `Y/3`, avisos de limite, bloqueio de excedentes, substituição sem consumir vaga e exclusão liberando vaga; limites de **15 MB** por foto e **100 MB** por vídeo validados no servidor.
 - [x] Testes unitários/simulados (`npm run test:auth`, `npm run test:limits`), testes locais de API/UI e testes simulados do painel com 14/15 e 15/15 aprovados.
-- [ ] **Ação externa necessária:** criar o Vercel Blob Store, cadastrar `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` (e o token do Blob) na Vercel e clicar em “Importar mídias atuais” no painel — sem isso o upload real permanece desabilitado e os testes reais de integração com o Blob não podem ser executados.
+- [x] Integração migrada para **OIDC + uploads presigned** (`uploadPresigned` no cliente, `handleUploadPresigned` + `issueSignedToken` no servidor), sem `BLOB_READ_WRITE_TOKEN`; armazenamento **privado** e entrega ao público por URLs assinadas de leitura (12h) geradas em `/api/media` e `/api/admin/media`.
+- [ ] **Ação externa necessária:** cadastrar `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` na Vercel (Production/Preview), confirmar `BLOB_STORE_ID` e `BLOB_WEBHOOK_PUBLIC_KEY` do store privado, fazer deploy e clicar em “Importar mídias atuais” no painel; os testes reais de upload/leitura assinada/substituição/exclusão com o Blob ainda precisam ser executados após esse deploy.

@@ -1,6 +1,7 @@
 import { requireSession, sendJson, readJsonBody, isSameOrigin } from "../../lib/auth.mjs";
 import {
   getMediaState,
+  signMediaState,
   ensureInitialized,
   deleteMediaBlobs,
   isBlobConfigured,
@@ -19,8 +20,10 @@ export default async function handler(request, response) {
   if (request.method === "GET") {
     try {
       const state = await getMediaState();
+      // Pré-visualizações no painel também usam URLs assinadas (blobs privados)
+      const signedState = await signMediaState(state);
       return sendJson(response, 200, {
-        ...state,
+        ...signedState,
         limits: LIMITS,
         maxPhotos: MEDIA_MAX.photo,
         maxVideos: MEDIA_MAX.video,

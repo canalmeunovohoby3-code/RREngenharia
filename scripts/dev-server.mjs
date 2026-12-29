@@ -154,6 +154,7 @@ const server = http.createServer(async function (req, res) {
 
 server.listen(port, "127.0.0.1", function () {
   console.log(`Dev server RR Engenharia: http://127.0.0.1:${port}/  |  Admin: http://127.0.0.1:${port}/admin`);
-  console.log("Blob configurado:", Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID));
+  console.log("Blob (OIDC/store) configurado:", Boolean(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN));
+  console.log("Webhook do Blob configurado:", Boolean(process.env.BLOB_WEBHOOK_PUBLIC_KEY));
   console.log("Auth configurado:", Boolean(process.env.ADMIN_USERNAME && process.env.ADMIN_PASSWORD_HASH && process.env.SESSION_SECRET));
 });

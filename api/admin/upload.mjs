@@ -1,4 +1,5 @@
-import { handleUpload } from "@vercel/blob/client";
+import { issueSignedToken } from "@vercel/blob";
+import { handleUploadPresigned } from "@vercel/blob/client";
 import { getSession, sendJson, isSameOrigin } from "../../lib/auth.mjs";
 import {
   isBlobConfigured,
@@ -23,7 +24,12 @@ export default async function handler(request, response) {
   }
   if (!isBlobConfigured()) {
     return sendJson(response, 503, {
-      error: "Armazenamento não configurado. Conecte um Vercel Blob Store ao projeto."
+      error: "Armazenamento não configurado. Conecte um Vercel Blob Store ao projeto (BLOB_STORE_ID) com OIDC."
+    });
+  }
+  if (!process.env.BLOB_WEBHOOK_PUBLIC_KEY) {
+    return sendJson(response, 503, {
+      error: "Webhook do Vercel Blob não configurado (BLOB_WEBHOOK_PUBLIC_KEY)."
     });
   }
 
@@ -36,16 +42,17 @@ export default async function handler(request, response) {
     return sendJson(response, 400, { error: "Requisição inválida." });
   }
 
-  const isTokenRequest = body.type === "blob.generate-client-token";
+  const isTokenRequest = body.type === "blob.generate-presigned-url";
   if (isTokenRequest && !isSameOrigin(request)) {
     return sendJson(response, 403, { error: "Origem não permitida." });
   }
 
   try {
-    const result = await handleUpload({
+    const result = await handleUploadPresigned({
       body,
       request,
-      onBeforeGenerateToken: async function (pathname, clientPayload) {
+      webhookPublicKey: process.env.BLOB_WEBHOOK_PUBLIC_KEY,
+      getSignedToken: async function (pathname, clientPayload) {
         const session = getSession(request);
         if (!session) {
           throw publicError("Não autorizado. Faça login novamente.", 401);
@@ -83,11 +90,28 @@ export default async function handler(request, response) {
           });
         }
 
+        const allowedContentTypes = ALLOWED_CONTENT_TYPES[category];
+        const maximumSizeInBytes = LIMITS[category];
+        const validUntil = Date.now() + 15 * 60 * 1000;
+
+        // Autenticação OIDC da Vercel (VERCEL_OIDC_TOKEN + BLOB_STORE_ID) feita pelo SDK.
+        const token = await issueSignedToken({
+          pathname: pathname,
+          operations: ["put"],
+          allowedContentTypes: allowedContentTypes,
+          maximumSizeInBytes: maximumSizeInBytes,
+          validUntil: validUntil
+        });
+
         return {
-          allowedContentTypes: ALLOWED_CONTENT_TYPES[category],
-          maximumSizeInBytes: LIMITS[category],
-          addRandomSuffix: false,
-          allowOverwrite: false
+          token: token,
+          urlOptions: {
+            allowedContentTypes: allowedContentTypes,
+            maximumSizeInBytes: maximumSizeInBytes,
+            validUntil: validUntil,
+            addRandomSuffix: false,
+            allowOverwrite: false
+          }
         };
       }
     });

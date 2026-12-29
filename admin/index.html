@@ -78,7 +78,7 @@
 
       <div class="notice notice--warn" id="blob-warning" hidden>
         <strong>Armazenamento de mídia não conectado</strong>
-        <p>Para habilitar o envio de arquivos, conecte um Vercel Blob Store ao projeto e configure as variáveis <code>BLOB_READ_WRITE_TOKEN</code>, <code>ADMIN_USERNAME</code>, <code>ADMIN_PASSWORD_HASH</code> e <code>SESSION_SECRET</code> na Vercel.</p>
+        <p>Para habilitar o envio de arquivos, conecte um Vercel Blob Store privado ao projeto com OIDC (<code>BLOB_STORE_ID</code>, <code>BLOB_WEBHOOK_PUBLIC_KEY</code> e <code>VERCEL_OIDC_TOKEN</code>) e configure também <code>ADMIN_USERNAME</code>, <code>ADMIN_PASSWORD_HASH</code> e <code>SESSION_SECRET</code> na Vercel.</p>
       </div>
 
       <section class="stats" aria-label="Resumo do conteúdo">
@@ -221,6 +221,6 @@
     </div>
   </div>
 
-  <script type="module" src="/admin/js/admin.js?v=2"></script>
+  <script type="module" src="/admin/js/admin.js?v=3"></script>
 </body>
 </html>

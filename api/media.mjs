@@ -1,4 +1,4 @@
-import { getMediaState, toPublicMediaState } from "../lib/blobMedia.mjs";
+import { getMediaState, signMediaState, toPublicMediaState } from "../lib/blobMedia.mjs";
 
 export default async function handler(request, response) {
   response.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -13,8 +13,10 @@ export default async function handler(request, response) {
 
   try {
     const state = await getMediaState();
+    // Blobs privados: entrega via URLs assinadas de leitura (curta duração)
+    const signedState = await signMediaState(state);
     response.statusCode = 200;
-    return response.end(JSON.stringify(toPublicMediaState(state)));
+    return response.end(JSON.stringify(toPublicMediaState(signedState)));
   } catch (error) {
     console.error("[media] public list error:", error && error.message ? error.message : error);
     response.statusCode = 200;
