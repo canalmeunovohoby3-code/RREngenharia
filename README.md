@@ -196,7 +196,15 @@ O site continua sendo uma landing page estática (HTML/CSS/JS puro, sem build) e
 - Senha armazenada apenas como hash **scrypt** (sal aleatório, comparação em tempo constante). Nenhuma senha em texto puro no código.
 - Sessão em cookie `rr_admin_session` assinado com HMAC-SHA256 (`SESSION_SECRET`), com `HttpOnly`, `SameSite=Lax`, `Secure` em HTTPS/produção e expiração configurável (padrão 8h).
 - Rate limit de login: 5 falhas em 15 min bloqueiam o IP por 15 min (memória por instância da função; na Vercel cada instância tem seu mapa — para proteção distribuída adicional, ative o Vercel Firewall/WAF).
-- Todas as rotas `/api/admin/*` (exceto login/logout/session) exigem sessão válida; operações de escrita validam `Origin`; exclusão só aceita prefixos permitidos e apenas blobs existentes; upload valida prefixo, extensão/MIME e limites (foto 25 MB, vídeo 300 MB, poster 10 MB); painel com `noindex` e `Cache-Control: no-store`.
+- Todas as rotas `/api/admin/*` (exceto login/logout/session) exigem sessão válida; operações de escrita validam `Origin`; exclusão só aceita prefixos permitidos e apenas blobs existentes; upload valida prefixo, extensão/MIME e limites (foto 15 MB, vídeo 100 MB, poster 10 MB); painel com `noindex` e `Cache-Control: no-store`.
+
+**Limites de quantidade e integridade (15 fotos / 3 vídeos)**
+- O painel mostra permanentemente `fotos: X/15` e `vídeos: Y/3` (cards de resumo e cabeçalhos das seções), atualizados a cada envio/exclusão; ao atingir o limite, exibe “Você atingiu o limite de fotos/vídeos. Exclua ... para adicionar ...” e desabilita o botão de adicionar, mantendo todos os arquivos visíveis e as ações de substituir/excluir ativas.
+- No navegador, a seleção de arquivos é limitada às vagas livres (fotos/vídeos já cadastrados + fila atual); o excedente é descartado com aviso de quantos arquivos ainda podem ser enviados.
+- No servidor, a contagem é sempre feita pela **listagem real do Vercel Blob** (nunca pela contagem enviada pelo navegador). Antes de emitir cada token de upload, `reserveUploadSlot` relê os blobs e grava uma **reserva temporária** em `rr-engenharia/site/quota.json` (blob privado) usando **concorrência otimista por ETag/`ifMatch`**: se duas requisições simultâneas tentarem usar a última vaga, apenas uma grava a reserva; a outra relê o estado e é bloqueada com HTTP 409.
+- Reservas expiram em 20 min, reservas cujo arquivo já apareceu no Blob não contam em dobro e reservas de substituição não consomem vaga. **Substituir** envia `replacePathname` no payload: o servidor valida que o arquivo antigo existe no mesmo tipo e autoriza o upload mesmo com o limite atingido, sem consumir vaga; a troca do arquivo antigo é concluída em seguida pelo painel. **Excluir** libera a vaga automaticamente porque a contagem vem dos blobs.
+- Posters só são autorizados se corresponderem a um vídeo existente (ou a uma reserva de vídeo em andamento).
+- Extensão, MIME e tamanho são validados no servidor pelas restrições do token (`allowedContentTypes`, `maximumSizeInBytes`) e pela validação de caminho; qualquer requisição direta à API sem sessão administrativa recebe 401 e, sem vaga, 409.
 
 ### Variáveis de ambiente (configurar na Vercel)
 
@@ -238,10 +246,13 @@ npm install
 cp .env.example .env.local      # preencha ADMIN_USERNAME, ADMIN_PASSWORD_HASH, SESSION_SECRET (e BLOB_READ_WRITE_TOKEN para testar uploads)
 npm run dev                     # http://127.0.0.1:3000  |  http://127.0.0.1:3000/admin
 npm run test:auth               # testes unitários (senha, sessão, rate limit, validação de upload, mídia)
+npm run test:limits             # testes unitários/simulados dos limites (15 fotos, 3 vídeos, 15 MB, 100 MB, concorrência, substituição)
 npm run build:admin             # só se alterar admin/src/blob-client-entry.js
 ```
 
 Para testar uploads/exclusão de verdade localmente é necessário copiar o `BLOB_READ_WRITE_TOKEN` de um Blob Store conectado (Vercel → Storage → seu store → `.env.local`). Sem token, o painel mostra o estado “não conectado”.
+
+**Classificação dos testes:** `test:auth` e `test:limits` são testes **unitários/simulados** (validam a lógica de servidor sem chamar o Blob real). Os testes de login/sessão/rate limit/proteção de rotas e de UI do painel foram executados **localmente** contra `scripts/dev-server.mjs` (com dados de mídia simulados no navegador). **Testes reais de integração com o Vercel Blob** (upload, substituição, exclusão e importação) só podem ser executados após conectar um Blob Store e configurar as variáveis na Vercel.
 
 ---
 
@@ -266,4 +277,6 @@ Para testar uploads/exclusão de verdade localmente é necessário copiar o `BLO
 - [x] Painel `/admin` com login por usuário/senha (hash scrypt), cookie de sessão HttpOnly/SameSite/Secure, logout, rate limit e proteção de todas as rotas `/api/admin/*`.
 - [x] Mídias no Vercel Blob (`rr-engenharia/fotos/` e `rr-engenharia/videos/`) com upload direto via `@vercel/blob/client`, validação de MIME/tamanho/caminho no servidor, pré-visualização, progresso, substituição e exclusão com confirmação.
 - [x] Landing page carrega a lista atualizada de fotos e vídeos via `/api/media`, mantendo o acervo local como fallback quando o painel ainda não foi ativado.
-- [ ] **Ação externa necessária:** criar o Vercel Blob Store, cadastrar `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` (e o token do Blob) na Vercel e clicar em “Importar mídias atuais” no painel — sem isso o upload real permanece desabilitado.
+- [x] Limites de **15 fotos** e **3 vídeos** aplicados no frontend e no servidor (contagem real no Blob + reservas atômicas por ETag contra uploads simultâneos), indicadores `X/15` e `Y/3`, avisos de limite, bloqueio de excedentes, substituição sem consumir vaga e exclusão liberando vaga; limites de **15 MB** por foto e **100 MB** por vídeo validados no servidor.
+- [x] Testes unitários/simulados (`npm run test:auth`, `npm run test:limits`), testes locais de API/UI e testes simulados do painel com 14/15 e 15/15 aprovados.
+- [ ] **Ação externa necessária:** criar o Vercel Blob Store, cadastrar `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET` (e o token do Blob) na Vercel e clicar em “Importar mídias atuais” no painel — sem isso o upload real permanece desabilitado e os testes reais de integração com o Blob não podem ser executados.

@@ -23,9 +23,11 @@ const state = {
   managed: false,
   photos: [],
   videos: [],
+  maxPhotos: 15,
+  maxVideos: 3,
   limits: {
-    photo: 25 * 1024 * 1024,
-    video: 300 * 1024 * 1024,
+    photo: 15 * 1024 * 1024,
+    video: 100 * 1024 * 1024,
     poster: 10 * 1024 * 1024
   },
   prefixes: {
@@ -121,14 +123,15 @@ function posterPathForBase(base) {
   return `${state.prefixes.posters}${base}.jpg`;
 }
 
-async function uploadToBlob(pathname, body, category, onProgress) {
+async function uploadToBlob(pathname, body, category, onProgress, extraPayload) {
   let contentType = body && body.type ? body.type : undefined;
   if (!contentType && category === "poster") contentType = "image/jpeg";
   if (!contentType) contentType = category === "video" ? "video/mp4" : "image/jpeg";
+  const clientPayload = Object.assign({ category }, extraPayload || {});
   return upload(pathname, body, {
     access: "public",
     handleUploadUrl: "/api/admin/upload",
-    clientPayload: JSON.stringify({ category }),
+    clientPayload: JSON.stringify(clientPayload),
     contentType,
     multipart: (body && body.size ? body.size : 0) > 100 * 1024 * 1024,
     onUploadProgress: onProgress ? function (event) {
@@ -196,19 +199,19 @@ function captureVideoPoster(file) {
   });
 }
 
-async function uploadPhotoFile(file, onProgress) {
+async function uploadPhotoFile(file, onProgress, extraPayload) {
   const dims = await getImageDimensions(file);
   const pathname = photoPathname(file, dims);
-  await uploadToBlob(pathname, file, "photo", onProgress);
+  await uploadToBlob(pathname, file, "photo", onProgress, extraPayload);
   return pathname;
 }
 
-async function uploadVideoFile(file, onProgress) {
+async function uploadVideoFile(file, onProgress, extraPayload) {
   const base = videoBaseName(file);
   const videoPath = videoPathForBase(base, file);
   await uploadToBlob(videoPath, file, "video", function (percent) {
     if (onProgress) onProgress(Math.round(percent * 0.85), "Enviando vídeo");
-  });
+  }, extraPayload);
   let posterPath = null;
   const posterBlob = await captureVideoPoster(file);
   if (posterBlob) {
@@ -437,13 +440,21 @@ function setUploadProgress(kind, label, percent) {
 }
 
 function updateControls() {
-  const disabled = !state.blobConfigured || state.busy;
-  ["add-photos-btn", "add-videos-btn"].forEach(function (id) {
-    const btn = document.getElementById(id);
-    if (btn) btn.disabled = disabled;
-  });
+  const unavailable = !state.blobConfigured || state.busy;
+  const photosLimit = state.photos.length >= state.maxPhotos;
+  const videosLimit = state.videos.length >= state.maxVideos;
+  const addPhotos = $("#add-photos-btn");
+  if (addPhotos) {
+    addPhotos.disabled = unavailable || photosLimit;
+    addPhotos.title = photosLimit ? "Limite de fotos atingido. Exclua uma foto para adicionar outra." : "";
+  }
+  const addVideos = $("#add-videos-btn");
+  if (addVideos) {
+    addVideos.disabled = unavailable || videosLimit;
+    addVideos.title = videosLimit ? "Limite de vídeos atingido. Exclua um vídeo para adicionar outro." : "";
+  }
   const importBtn = $("#import-btn");
-  if (importBtn) importBtn.disabled = !state.blobConfigured || state.busy;
+  if (importBtn) importBtn.disabled = unavailable;
   const photoSend = $("#photo-queue-send");
   if (photoSend) photoSend.disabled = state.busy || !state.photoQueue.length;
   const videoSend = $("#video-queue-send");
@@ -470,15 +481,20 @@ function renderStats() {
   const photoBytes = state.photos.reduce(function (sum, item) { return sum + (Number(item.size) || 0); }, 0);
   const videoBytes = state.videos.reduce(function (sum, item) { return sum + (Number(item.size) || 0); }, 0);
   const totalBytes = photoBytes + videoBytes;
+  const photoCount = state.photos.length;
+  const videoCount = state.videos.length;
+  const photoAtLimit = photoCount >= state.maxPhotos;
+  const videoAtLimit = videoCount >= state.maxVideos;
 
-  $("#stat-photos").textContent = state.blobConfigured ? String(state.photos.length) : "—";
-  $("#stat-photos-size").textContent = state.blobConfigured
-    ? (state.photos.length ? formatBytes(photoBytes) : "Nenhuma fotografia")
-    : "Aguardando armazenamento";
-  $("#stat-videos").textContent = state.blobConfigured ? String(state.videos.length) : "—";
-  $("#stat-videos-size").textContent = state.blobConfigured
-    ? (state.videos.length ? formatBytes(videoBytes) : "Nenhum vídeo")
-    : "Aguardando armazenamento";
+  // Indicadores permanentes no formato atual/máximo
+  $("#stat-photos").textContent = `${photoCount}/${state.maxPhotos}`;
+  $("#stat-photos-size").textContent = photoCount
+    ? `${formatBytes(photoBytes)}${photoAtLimit ? " · limite atingido" : ` · ${state.maxPhotos - photoCount} vaga(s) livre(s)`}`
+    : `${formatBytes(state.limits.photo)} por arquivo`;
+  $("#stat-videos").textContent = `${videoCount}/${state.maxVideos}`;
+  $("#stat-videos-size").textContent = videoCount
+    ? `${formatBytes(videoBytes)}${videoAtLimit ? " · limite atingido" : ` · ${state.maxVideos - videoCount} vaga(s) livre(s)`}`
+    : `${formatBytes(state.limits.video)} por arquivo`;
 
   const storageValue = $("#stat-storage");
   const storageHint = $("#stat-storage-hint");
@@ -496,16 +512,19 @@ function renderStats() {
   $("#blob-warning").hidden = state.blobConfigured;
   $("#import-panel").hidden = !(state.blobConfigured && !state.managed && !state.importing);
 
+  $("#photo-limit-notice").hidden = !(state.blobConfigured && photoAtLimit);
+  $("#video-limit-notice").hidden = !(state.blobConfigured && videoAtLimit);
+
   $("#photos-count-label").textContent = !state.blobConfigured
-    ? "Armazenamento não conectado"
+    ? `${photoCount}/${state.maxPhotos} fotografias · armazenamento não conectado`
     : state.managed
-      ? `${state.photos.length} fotografia(s) publicada(s) no site`
-      : "Acervo local do site em uso (importe para gerenciar)";
+      ? `${photoCount}/${state.maxPhotos} fotografia(s) publicada(s) no site`
+      : `${photoCount}/${state.maxPhotos} fotografia(s) no armazenamento · acervo local em uso`;
   $("#videos-count-label").textContent = !state.blobConfigured
-    ? "Armazenamento não conectado"
+    ? `${videoCount}/${state.maxVideos} vídeos · armazenamento não conectado`
     : state.managed
-      ? `${state.videos.length} vídeo(s) publicado(s) no site`
-      : "Acervo local do site em uso (importe para gerenciar)";
+      ? `${videoCount}/${state.maxVideos} vídeo(s) publicado(s) no site`
+      : `${videoCount}/${state.maxVideos} vídeo(s) no armazenamento · acervo local em uso`;
 }
 
 function buildProgressBlock(label) {
@@ -683,7 +702,7 @@ function validateFiles(fileList, kind) {
       return;
     }
     if (file.size > maxSize) {
-      toast(`${file.name} excede o limite de ${formatBytes(maxSize)}.`, "error");
+      toast(`${file.name} não foi aceito: excede o limite de ${formatBytes(maxSize)} para ${kind === "photo" ? "fotografias" : "vídeos"}.`, "error");
       return;
     }
     valid.push(file);
@@ -725,7 +744,7 @@ function renderPhotoQueue() {
     card.append(thumb, el("span", "queue__name", item.name), el("span", "queue__size", formatBytes(item.size)), remove);
     list.appendChild(card);
   });
-  $("#photo-queue-title").textContent = `Fotografias selecionadas (${state.photoQueue.length})`;
+  $("#photo-queue-title").textContent = `Fotografias selecionadas (${state.photoQueue.length}) — ${Math.max(0, state.maxPhotos - state.photos.length - state.photoQueue.length)} vaga(s) restante(s)`;
   $("#photo-queue-send").textContent = `Enviar ${state.photoQueue.length} foto${state.photoQueue.length > 1 ? "s" : ""}`;
   updateControls();
 }
@@ -799,12 +818,14 @@ async function performReplacePhoto(photo, file) {
     progress.fill.style.width = "0%";
   }
   try {
+    // replacePathname informa ao servidor que é uma substituição:
+    // não consome vaga adicional e é autorizada mesmo com o limite atingido.
     await uploadPhotoFile(file, function (percent) {
       if (progress) {
         progress.labelEl.textContent = `Enviando nova fotografia... ${Math.round(percent)}%`;
         progress.fill.style.width = percent + "%";
       }
-    });
+    }, { replacePathname: photo.pathname });
     await activateMedia();
     if (progress) progress.labelEl.textContent = "Removendo fotografia antiga...";
     await api("/api/admin/media", { method: "DELETE", body: { pathnames: [photo.pathname] } });
@@ -875,7 +896,7 @@ function renderVideoQueue() {
     card.append(thumb, el("span", "queue__name", item.name), el("span", "queue__size", formatBytes(item.size)), remove);
     list.appendChild(card);
   });
-  $("#video-queue-title").textContent = `Vídeos selecionados (${state.videoQueue.length})`;
+  $("#video-queue-title").textContent = `Vídeos selecionados (${state.videoQueue.length}) — ${Math.max(0, state.maxVideos - state.videos.length - state.videoQueue.length)} vaga(s) restante(s)`;
   $("#video-queue-send").textContent = `Enviar ${state.videoQueue.length} vídeo${state.videoQueue.length > 1 ? "s" : ""}`;
   updateControls();
 }
@@ -953,7 +974,7 @@ async function performReplaceVideo(video, file) {
         progress.labelEl.textContent = `${phaseLabel}... ${Math.round(percent)}%`;
         progress.fill.style.width = percent + "%";
       }
-    });
+    }, { replacePathname: video.pathname });
     await activateMedia();
     if (progress) progress.labelEl.textContent = "Removendo vídeo antigo...";
     const toDelete = [video.pathname];
@@ -1019,18 +1040,27 @@ async function importCurrentMedia() {
     const existingPhotos = new Set((latest.photos || []).map(function (item) { return String(item.name || "").toLowerCase(); }));
     const existingVideos = new Set((latest.videos || []).map(function (item) { return String(item.name || "").toLowerCase(); }));
 
+    const currentPhotos = Array.isArray(latest.photos) ? latest.photos.length : 0;
+    const currentVideos = Array.isArray(latest.videos) ? latest.videos.length : 0;
+    const maxPhotos = Number.isFinite(Number(latest.maxPhotos)) ? Number(latest.maxPhotos) : state.maxPhotos;
+    const maxVideos = Number.isFinite(Number(latest.maxVideos)) ? Number(latest.maxVideos) : state.maxVideos;
+    const photoSlots = Math.max(0, maxPhotos - currentPhotos);
+    const videoSlots = Math.max(0, maxVideos - currentVideos);
+
     const steps = [];
     LOCAL_PHOTOS.forEach(function (name) {
+      if (steps.filter(function (s) { return s.kind === "photo"; }).length >= photoSlots) return;
       if (!existingPhotos.has(name.toLowerCase())) steps.push({ kind: "photo", name });
     });
     LOCAL_VIDEOS.forEach(function (video) {
+      if (steps.filter(function (s) { return s.kind === "video"; }).length >= videoSlots) return;
       if (!existingVideos.has(video.file.toLowerCase())) steps.push({ kind: "video", file: video.file, poster: video.poster });
     });
 
     if (!steps.length) {
       await activateMedia();
       await loadMedia({ silent: true });
-      toast("As mídias atuais já estão no gerenciador.", "success");
+      toast("As mídias atuais já estão no gerenciador ou o limite de vagas foi atingido.", "success");
       return;
     }
 
@@ -1097,6 +1127,8 @@ async function loadMedia(options) {
     state.photos = Array.isArray(data.photos) ? data.photos : [];
     state.videos = Array.isArray(data.videos) ? data.videos : [];
     if (data.limits) state.limits = data.limits;
+    if (Number.isFinite(Number(data.maxPhotos)) && Number(data.maxPhotos) > 0) state.maxPhotos = Number(data.maxPhotos);
+    if (Number.isFinite(Number(data.maxVideos)) && Number(data.maxVideos) > 0) state.maxVideos = Number(data.maxVideos);
     if (data.prefixes) state.prefixes = data.prefixes;
     setGlobalError("");
     renderAll();
@@ -1130,8 +1162,20 @@ function bindEvents() {
     input.click();
   });
   $("#photo-input").addEventListener("change", function () {
-    const files = validateFiles(this.files, "photo");
+    const selected = this.files;
     this.value = "";
+    if (state.busy) return;
+    const remaining = state.maxPhotos - state.photos.length - state.photoQueue.length;
+    if (remaining <= 0) {
+      toast("Você atingiu o limite de fotos. Exclua uma foto existente para adicionar outra.", "error");
+      return;
+    }
+    let files = validateFiles(selected, "photo");
+    if (files.length > remaining) {
+      toast(`Você ainda pode adicionar ${remaining} fotografia(s). ${files.length - remaining} arquivo(s) excedente(s) não foram adicionados.`, "error");
+      files = files.slice(0, remaining);
+    }
+    if (!files.length) return;
     files.forEach(function (file) {
       state.photoQueue.push({
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -1167,8 +1211,20 @@ function bindEvents() {
     input.click();
   });
   $("#video-input").addEventListener("change", function () {
-    const files = validateFiles(this.files, "video");
+    const selected = this.files;
     this.value = "";
+    if (state.busy) return;
+    const remaining = state.maxVideos - state.videos.length - state.videoQueue.length;
+    if (remaining <= 0) {
+      toast("Você atingiu o limite de vídeos. Exclua um vídeo existente para adicionar outro.", "error");
+      return;
+    }
+    let files = validateFiles(selected, "video");
+    if (files.length > remaining) {
+      toast(`Você ainda pode adicionar ${remaining} vídeo(s). ${files.length - remaining} arquivo(s) excedente(s) não foram adicionados.`, "error");
+      files = files.slice(0, remaining);
+    }
+    if (!files.length) return;
     files.forEach(function (file) {
       state.videoQueue.push({
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,

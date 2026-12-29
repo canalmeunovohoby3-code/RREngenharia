@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/admin/css/admin.css?v=1">
+  <link rel="stylesheet" href="/admin/css/admin.css?v=2">
 </head>
 <body>
 
@@ -135,6 +135,10 @@
           </div>
         </header>
 
+        <div class="notice notice--warn limit-notice" id="photo-limit-notice" role="status" hidden>
+          Você atingiu o limite de fotos. Exclua uma foto existente para adicionar outra.
+        </div>
+
         <div class="queue" id="photo-queue" hidden>
           <div class="queue__head">
             <strong id="photo-queue-title">Fotografias selecionadas</strong>
@@ -166,6 +170,10 @@
             <button class="btn-adm btn-adm--primary" id="add-videos-btn" type="button">+ Adicionar vídeos</button>
           </div>
         </header>
+
+        <div class="notice notice--warn limit-notice" id="video-limit-notice" role="status" hidden>
+          Você atingiu o limite de vídeos. Exclua um vídeo existente para adicionar outro.
+        </div>
 
         <div class="queue" id="video-queue" hidden>
           <div class="queue__head">
@@ -213,6 +221,6 @@
     </div>
   </div>
 
-  <script type="module" src="/admin/js/admin.js?v=1"></script>
+  <script type="module" src="/admin/js/admin.js?v=2"></script>
 </body>
 </html>

@@ -3,9 +3,18 @@ import { getSession, sendJson, isSameOrigin } from "../../lib/auth.mjs";
 import {
   isBlobConfigured,
   validateUploadPathname,
+  reserveUploadSlot,
+  authorizePosterUpload,
   ALLOWED_CONTENT_TYPES,
   LIMITS
 } from "../../lib/blobMedia.mjs";
+
+function publicError(message, statusCode) {
+  const error = new Error(message);
+  error.expose = true;
+  error.statusCode = statusCode || 400;
+  return error;
+}
 
 export default async function handler(request, response) {
   if (request.method !== "POST") {
@@ -39,18 +48,40 @@ export default async function handler(request, response) {
       onBeforeGenerateToken: async function (pathname, clientPayload) {
         const session = getSession(request);
         if (!session) {
-          throw new Error("Não autorizado. Faça login novamente.");
+          throw publicError("Não autorizado. Faça login novamente.", 401);
         }
 
         let payload = {};
         try {
           payload = JSON.parse(clientPayload || "{}");
         } catch {
-          throw new Error("Dados do upload inválidos.");
+          throw publicError("Dados do upload inválidos.", 400);
         }
         const category = payload && payload.category;
         const validation = validateUploadPathname(category, pathname);
-        if (!validation.ok) throw new Error(validation.error);
+        if (!validation.ok) throw publicError(validation.error, 400);
+
+        if (category === "poster") {
+          const posterCheck = await authorizePosterUpload(pathname);
+          if (!posterCheck.ok) throw publicError(posterCheck.error, 400);
+        } else {
+          const replacePathname = typeof payload.replacePathname === "string" && payload.replacePathname
+            ? payload.replacePathname
+            : null;
+          if (replacePathname) {
+            const replaceValidation = validateUploadPathname(category, replacePathname);
+            if (!replaceValidation.ok) {
+              throw publicError("Arquivo de substituição inválido.", 400);
+            }
+          }
+          // Confere a contagem real no Blob e reserva a vaga de forma atômica
+          // (otimistic locking por ETag + reservas para uploads simultâneos).
+          await reserveUploadSlot({
+            kind: category,
+            pathname: pathname,
+            replacePathname: replacePathname
+          });
+        }
 
         return {
           allowedContentTypes: ALLOWED_CONTENT_TYPES[category],
@@ -63,25 +94,13 @@ export default async function handler(request, response) {
     return sendJson(response, 200, result);
   } catch (error) {
     const message = error && typeof error.message === "string" ? error.message : "";
-    const safeMessages = [
-      "Não autorizado. Faça login novamente.",
-      "Dados do upload inválidos.",
-      "Categoria de arquivo inválida.",
-      "Nome de arquivo inválido.",
-      "Caminho de arquivo inválido.",
-      "As fotografias devem ser enviadas para a pasta de fotos.",
-      "Formato de fotografia não permitido. Use JPG, PNG ou WEBP.",
-      "Os vídeos devem ser enviados para a pasta de vídeos.",
-      "Caminho de vídeo inválido.",
-      "Formato de vídeo não permitido. Use MP4, WEBM ou MOV.",
-      "Os posters devem ser enviados para a pasta de posters.",
-      "Formato de poster não permitido."
-    ];
-    if (!safeMessages.includes(message)) {
+    const exposed = Boolean(error && error.expose);
+    const statusCode = error && Number.isInteger(error.statusCode) ? error.statusCode : 400;
+    if (!exposed) {
       console.error("[admin/upload] error:", message || error);
     }
-    return sendJson(response, /Não autorizado/.test(message) ? 401 : 400, {
-      error: message && safeMessages.includes(message) ? message : "Não foi possível autorizar o upload."
+    return sendJson(response, exposed ? statusCode : 400, {
+      error: exposed && message ? message : "Não foi possível autorizar o upload."
     });
   }
 }

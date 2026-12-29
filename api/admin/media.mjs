@@ -5,6 +5,7 @@ import {
   deleteMediaBlobs,
   isBlobConfigured,
   LIMITS,
+  MEDIA_MAX,
   ALLOWED_CONTENT_TYPES,
   PHOTOS_PREFIX,
   VIDEOS_PREFIX,
@@ -21,6 +22,8 @@ export default async function handler(request, response) {
       return sendJson(response, 200, {
         ...state,
         limits: LIMITS,
+        maxPhotos: MEDIA_MAX.photo,
+        maxVideos: MEDIA_MAX.video,
         allowedContentTypes: ALLOWED_CONTENT_TYPES,
         prefixes: { photos: PHOTOS_PREFIX, videos: VIDEOS_PREFIX, posters: POSTERS_PREFIX }
       });

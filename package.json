@@ -7,7 +7,8 @@
     "dev": "node scripts/dev-server.mjs",
     "build:admin": "node scripts/build-admin.mjs",
     "hash-password": "node scripts/hash-password.mjs",
-    "test:auth": "node scripts/test-auth.mjs"
+    "test:auth": "node scripts/test-auth.mjs",
+    "test:limits": "node scripts/test-limits.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -1,0 +1,202 @@
+import assert from "node:assert/strict";
+import {
+  evaluateUploadPermission,
+  posterMatchesVideo,
+  MEDIA_MAX,
+  LIMITS,
+  RESERVATION_TTL_MS,
+  isAllowedMime,
+  isAllowedSize,
+  validateUploadPathname,
+  buildMediaStateFromBlobs
+} from "../lib/blobMedia.mjs";
+
+const NOW = 1800000000000;
+
+function makeState(photoCount, videoCount) {
+  return {
+    photos: Array.from({ length: photoCount }, function (_, i) {
+      return { pathname: `rr-engenharia/fotos/foto-${i + 1}.jpg` };
+    }),
+    videos: Array.from({ length: videoCount }, function (_, i) {
+      return { pathname: `rr-engenharia/videos/video-${i + 1}.mp4` };
+    })
+  };
+}
+
+function canUpload(state, kind, extra) {
+  return evaluateUploadPermission(Object.assign({
+    state: state,
+    kind: kind,
+    reservations: [],
+    now: NOW
+  }, extra || {}));
+}
+
+console.log("== LIMITES DE QUANTIDADE (simulação da lógica de servidor) ==");
+assert.equal(MEDIA_MAX.photo, 15);
+assert.equal(MEDIA_MAX.video, 3);
+
+// Cenário 1: enviar 15 fotos -> todas aceitas
+let state = makeState(0, 0);
+for (let i = 0; i < 15; i++) {
+  const decision = canUpload(state, "photo");
+  assert.equal(decision.ok, true, `foto ${i + 1} deveria ser aceita`);
+  assert.equal(decision.available, 15 - i);
+  state.photos.push({ pathname: `rr-engenharia/fotos/nova-${i + 1}.jpg` });
+}
+assert.equal(state.photos.length, 15);
+console.log("1. Enviar 15 fotos: aceito (15/15)");
+
+// Cenário 2: 16ª foto -> bloqueada
+let decision = canUpload(state, "photo");
+assert.equal(decision.ok, false);
+assert.equal(decision.code, "PHOTO_LIMIT");
+assert.equal(decision.error, "Você atingiu o limite de fotos. Exclua uma foto existente para adicionar outra.");
+console.log("2. Tentar enviar a 16ª foto: bloqueado (PHOTO_LIMIT)");
+
+// Cenário 3: excluir uma e enviar outra -> aceita
+state.photos.pop();
+decision = canUpload(state, "photo");
+assert.equal(decision.ok, true);
+state.photos.push({ pathname: "rr-engenharia/fotos/reposicao.jpg" });
+assert.equal(state.photos.length, 15);
+console.log("3. Excluir uma foto e enviar outra: aceito (volta a 15/15)");
+
+// Cenário 4: enviar 3 vídeos -> aceitos
+state = makeState(0, 0);
+for (let i = 0; i < 3; i++) {
+  const d = canUpload(state, "video");
+  assert.equal(d.ok, true, `vídeo ${i + 1} deveria ser aceito`);
+  state.videos.push({ pathname: `rr-engenharia/videos/novo-${i + 1}.mp4` });
+}
+console.log("4. Enviar 3 vídeos: aceito (3/3)");
+
+// Cenário 5: 4º vídeo -> bloqueado
+decision = canUpload(state, "video");
+assert.equal(decision.ok, false);
+assert.equal(decision.code, "VIDEO_LIMIT");
+assert.equal(decision.error, "Você atingiu o limite de vídeos. Exclua um vídeo existente para adicionar outro.");
+console.log("5. Tentar enviar o 4º vídeo: bloqueado (VIDEO_LIMIT)");
+
+// Cenário 6: excluir um vídeo e enviar outro -> aceita
+state.videos.pop();
+decision = canUpload(state, "video");
+assert.equal(decision.ok, true);
+state.videos.push({ pathname: "rr-engenharia/videos/reposicao.mp4" });
+console.log("6. Excluir um vídeo e enviar outro: aceito");
+
+// Cenário 7: limites de tamanho, MIME e extensão (servidor)
+assert.equal(LIMITS.photo, 15 * 1024 * 1024);
+assert.equal(LIMITS.video, 100 * 1024 * 1024);
+assert.equal(isAllowedSize("photo", 15 * 1024 * 1024), true);
+assert.equal(isAllowedSize("photo", 15 * 1024 * 1024 + 1), false);
+assert.equal(isAllowedSize("video", 100 * 1024 * 1024), true);
+assert.equal(isAllowedSize("video", 100 * 1024 * 1024 + 1), false);
+assert.equal(isAllowedSize("video", 0), false);
+assert.equal(isAllowedSize("photo", NaN), false);
+assert.equal(isAllowedMime("photo", "image/jpeg"), true);
+assert.equal(isAllowedMime("photo", "image/webp"), true);
+assert.equal(isAllowedMime("photo", "image/svg+xml"), false);
+assert.equal(isAllowedMime("video", "video/mp4"), true);
+assert.equal(isAllowedMime("video", "video/quicktime"), true);
+assert.equal(isAllowedMime("video", "application/x-msdownload"), false);
+assert.equal(isAllowedMime("poster", "image/png"), true);
+assert.equal(validateUploadPathname("photo", "rr-engenharia/fotos/foto.jpg").ok, true);
+assert.equal(validateUploadPathname("photo", "rr-engenharia/fotos/foto.exe").ok, false);
+assert.equal(validateUploadPathname("video", "rr-engenharia/videos/video.mp4").ok, true);
+assert.equal(validateUploadPathname("video", "rr-engenharia/videos/video.avi").ok, false);
+assert.equal(validateUploadPathname("video", "rr-engenharia/videos/posters/video.jpg").ok, false);
+console.log("7. Tamanho (foto > 15 MB / vídeo > 100 MB), MIME e extensão: bloqueados");
+
+// Cenário 8: tentativa de burlar por API direta + concorrência
+const full = makeState(15, 3);
+assert.equal(canUpload(full, "photo").ok, false);
+assert.equal(canUpload(full, "video").ok, false);
+
+// 14 fotos + 1 reserva pendente (outro upload simultâneo) -> bloqueia o próximo
+const almostFull = makeState(14, 0);
+const pendingRes = [{ id: "r1", kind: "photo", pathname: "rr-engenharia/fotos/em-andamento.jpg", replacePathname: null, expiresAt: NOW + RESERVATION_TTL_MS }];
+decision = evaluateUploadPermission({ state: almostFull, kind: "photo", reservations: pendingRes, now: NOW });
+assert.equal(decision.ok, false, "reserva pendente deve ocupar a 15ª vaga");
+assert.equal(decision.code, "PHOTO_LIMIT");
+// Reserva expirada não ocupa vaga
+decision = evaluateUploadPermission({ state: almostFull, kind: "photo", reservations: pendingRes, now: NOW + RESERVATION_TTL_MS + 1 });
+assert.equal(decision.ok, true);
+// Reserva cujo arquivo já foi cadastrado não conta em dobro
+const uploadedRes = [{ id: "r2", kind: "photo", pathname: almostFull.photos[0].pathname, replacePathname: null, expiresAt: NOW + RESERVATION_TTL_MS }];
+decision = evaluateUploadPermission({ state: almostFull, kind: "photo", reservations: uploadedRes, now: NOW });
+assert.equal(decision.ok, true);
+assert.equal(decision.effective, 14);
+console.log("8. Bypass por API direta e uploads simultâneos: bloqueados (reserva atômica + contagem real)");
+
+// Cenário 9: substituição não consome vaga (mesmo com limite atingido)
+const replaceDecision = evaluateUploadPermission({
+  state: full,
+  kind: "photo",
+  reservations: [],
+  now: NOW,
+  replacePathname: full.photos[0].pathname
+});
+assert.equal(replaceDecision.ok, true);
+assert.equal(replaceDecision.replacement, true);
+assert.equal(replaceDecision.effective, 15);
+const replaceVideo = evaluateUploadPermission({
+  state: full,
+  kind: "video",
+  reservations: [],
+  now: NOW,
+  replacePathname: full.videos[0].pathname
+});
+assert.equal(replaceVideo.ok, true);
+assert.equal(replaceVideo.replacement, true);
+// Substituir arquivo inexistente ou de outro tipo -> bloqueia
+assert.equal(evaluateUploadPermission({ state: full, kind: "photo", reservations: [], now: NOW, replacePathname: "rr-engenharia/fotos/nao-existe.jpg" }).ok, false);
+assert.equal(evaluateUploadPermission({ state: full, kind: "photo", reservations: [], now: NOW, replacePathname: full.videos[0].pathname }).ok, false);
+// Duas substituições simultâneas do mesmo arquivo -> segunda bloqueada
+const replacing = [{ id: "r3", kind: "photo", pathname: "rr-engenharia/fotos/nova.jpg", replacePathname: full.photos[0].pathname, expiresAt: NOW + RESERVATION_TTL_MS }];
+assert.equal(evaluateUploadPermission({ state: full, kind: "photo", reservations: replacing, now: NOW, replacePathname: full.photos[0].pathname }).ok, false);
+console.log("9. Substituição: autorizada sem consumir vaga; alvo precisa existir; dupla substituição bloqueada");
+
+// Cenário 10: persistência/contagem refletida a partir dos blobs reais
+const blobs = [];
+for (let i = 0; i < 15; i++) {
+  blobs.push({
+    pathname: `rr-engenharia/fotos/17000000000${String(i).padStart(2, "0")}-abc12${i % 10}-900x1600-foto-${i + 1}.jpg`,
+    url: `https://blob.example/fotos/f${i + 1}.jpg`, size: 100000,
+    uploadedAt: new Date(Date.UTC(2026, 11, 29, 18, 0, i))
+  });
+}
+for (let i = 0; i < 3; i++) {
+  blobs.push({
+    pathname: `rr-engenharia/videos/17000000001${i}-abc12${i}-video-${i + 1}.mp4`,
+    url: `https://blob.example/videos/v${i + 1}.mp4`, size: 5000000,
+    uploadedAt: new Date(Date.UTC(2026, 11, 29, 18, 1, i))
+  });
+  blobs.push({
+    pathname: `rr-engenharia/videos/posters/17000000001${i}-abc12${i}-video-${i + 1}.jpg`,
+    url: `https://blob.example/videos/posters/v${i + 1}.jpg`, size: 50000,
+    uploadedAt: new Date(Date.UTC(2026, 11, 29, 18, 1, i))
+  });
+}
+blobs.push({
+  pathname: "rr-engenharia/site/initialized", url: "https://blob.example/site/initialized",
+  size: 11, uploadedAt: new Date(Date.UTC(2026, 11, 29, 18, 2, 0))
+});
+const persisted = buildMediaStateFromBlobs(blobs);
+assert.equal(persisted.photos.length, 15);
+assert.equal(persisted.videos.length, 3);
+assert.equal(persisted.videos[2].posterUrl, "https://blob.example/videos/posters/v3.jpg");
+// recarregar a página = reler os blobs; contagem continua 15/3
+const reloaded = buildMediaStateFromBlobs(blobs);
+assert.equal(reloaded.photos.length, 15);
+assert.equal(reloaded.videos.length, 3);
+console.log("10. Recarregar a página: contagem relida dos blobs permanece 15/3");
+
+// Extra: poster só é autorizado para vídeo existente (ou reserva de vídeo em andamento)
+assert.equal(posterMatchesVideo("rr-engenharia/videos/posters/170000000010-abc120-video-1.jpg", persisted.videos, [], NOW), true);
+assert.equal(posterMatchesVideo("rr-engenharia/videos/posters/outro.jpg", persisted.videos, [], NOW), false);
+assert.equal(posterMatchesVideo("rr-engenharia/videos/posters/novo.jpg", [], [{ kind: "video", pathname: "rr-engenharia/videos/novo.mp4", expiresAt: NOW + 1000 }], NOW), true);
+console.log("Extra: poster validado contra vídeo existente/reserva de vídeo");
+
+console.log("\nTodos os cenários de limite passaram (testes unitários/simulados da lógica do servidor).");
