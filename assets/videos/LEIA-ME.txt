@@ -1,0 +1,8 @@
+Vídeos reais da RR Engenharia já aplicados ao site (formato vertical 9:16):
+- video-01.mp4 -> 480x864, 48s
+- video-02.mp4 -> 464x832, 12,2s
+- video-03.mp4 -> 480x860, 48,4s
+
+Os posters (frames reais) ficam em assets/img/videos/video-01.jpg, video-02.jpg e video-03.jpg.
+
+Para substituir, mantenha os mesmos nomes ou configure um link do YouTube no atributo data-youtube do card no index.html.

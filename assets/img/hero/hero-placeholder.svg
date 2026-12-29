@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Imagem ilustrativa de engenharia e edifícios modernos">
+  <defs>
+    <linearGradient id="hbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12163f"/>
+      <stop offset="0.55" stop-color="#1c2158"/>
+      <stop offset="1" stop-color="#242969"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.78" cy="0.38" r="0.6">
+      <stop offset="0" stop-color="#4EBEEE" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#4EBEEE" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#4EBEEE" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="hgrid" width="90" height="90" patternUnits="userSpaceOnUse">
+      <path d="M90 0H0V90" fill="none" stroke="#4EBEEE" stroke-opacity="0.09" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="tower" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3182"/>
+      <stop offset="1" stop-color="#141843"/>
+    </linearGradient>
+    <linearGradient id="tower2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#232a6e"/>
+      <stop offset="1" stop-color="#10143a"/>
+    </linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#10143a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#10143a" stop-opacity="0.72"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#hbg)"/>
+  <rect width="1920" height="1080" fill="url(#hgrid)"/>
+  <rect width="1920" height="1080" fill="url(#glow)"/>
+
+  <!-- blueprint diagonals -->
+  <g stroke="#4EBEEE" stroke-opacity="0.16" stroke-width="1.5" fill="none">
+    <path d="M880 1080 L1560 180"/>
+    <path d="M1010 1080 L1690 180"/>
+    <path d="M1440 1080 L1960 380"/>
+    <path d="M700 880 H1900"/>
+    <path d="M960 620 H1920"/>
+    <path d="M1250 1080 V120"/>
+  </g>
+
+  <!-- dimension marks -->
+  <g stroke="#4EBEEE" stroke-opacity="0.38" stroke-width="2" fill="none">
+    <path d="M960 610 H1640"/>
+    <path d="M960 602 V618 M1640 602 V618"/>
+    <path d="M1238 618 V1080"/>
+    <path d="M1230 700 H1246 M1230 900 H1246"/>
+  </g>
+
+  <!-- buildings -->
+  <g>
+    <!-- far tower -->
+    <rect x="880" y="470" width="150" height="610" fill="url(#tower2)" stroke="#4EBEEE" stroke-opacity="0.32" stroke-width="2"/>
+    <g stroke="#4EBEEE" stroke-opacity="0.22" stroke-width="2">
+      <path d="M900 510 H1010 M900 550 H1010 M900 590 H1010 M900 630 H1010 M900 670 H1010 M900 710 H1010 M900 750 H1010 M900 790 H1010 M900 830 H1010 M900 870 H1010 M900 910 H1010 M900 950 H1010 M900 990 H1010"/>
+    </g>
+
+    <!-- tower 1 -->
+    <rect x="1120" y="290" width="210" height="790" fill="url(#tower)" stroke="#4EBEEE" stroke-opacity="0.5" stroke-width="2.5"/>
+    <g stroke="#4EBEEE" stroke-opacity="0.34" stroke-width="2">
+      <path d="M1148 340 H1302 M1148 384 H1302 M1148 428 H1302 M1148 472 H1302 M1148 516 H1302 M1148 560 H1302 M1148 604 H1302 M1148 648 H1302 M1148 692 H1302 M1148 736 H1302 M1148 780 H1302 M1148 824 H1302 M1148 868 H1302 M1148 912 H1302 M1148 956 H1302 M1148 1000 H1302"/>
+    </g>
+    <path d="M1225 290 V190" stroke="#4EBEEE" stroke-opacity="0.7" stroke-width="3"/>
+    <circle cx="1225" cy="186" r="5" fill="#4EBEEE"/>
+
+    <!-- tower 2 (main) -->
+    <rect x="1380" y="170" width="250" height="910" fill="url(#tower)" stroke="#4EBEEE" stroke-opacity="0.62" stroke-width="3"/>
+    <g stroke="#4EBEEE" stroke-opacity="0.4" stroke-width="2.5">
+      <path d="M1412 226 H1598 M1412 274 H1598 M1412 322 H1598 M1412 370 H1598 M1412 418 H1598 M1412 466 H1598 M1412 514 H1598 M1412 562 H1598 M1412 610 H1598 M1412 658 H1598 M1412 706 H1598 M1412 754 H1598 M1412 802 H1598 M1412 850 H1598 M1412 898 H1598 M1412 946 H1598 M1412 994 H1598"/>
+    </g>
+    <g fill="#4EBEEE" fill-opacity="0.5">
+      <rect x="1420" y="236" width="24" height="18"/>
+      <rect x="1496" y="332" width="24" height="18"/>
+      <rect x="1556" y="428" width="24" height="18"/>
+      <rect x="1436" y="524" width="24" height="18"/>
+      <rect x="1510" y="620" width="24" height="18"/>
+      <rect x="1556" y="716" width="24" height="18"/>
+      <rect x="1428" y="812" width="24" height="18"/>
+      <rect x="1580" y="864" width="24" height="18"/>
+    </g>
+    <path d="M1505 170 V70" stroke="#4EBEEE" stroke-opacity="0.75" stroke-width="3"/>
+    <circle cx="1505" cy="66" r="5.5" fill="#4EBEEE"/>
+
+    <!-- tower 3 -->
+    <rect x="1670" y="360" width="200" height="720" fill="url(#tower2)" stroke="#4EBEEE" stroke-opacity="0.45" stroke-width="2.5"/>
+    <g stroke="#4EBEEE" stroke-opacity="0.3" stroke-width="2">
+      <path d="M1696 410 H1844 M1696 456 H1844 M1696 502 H1844 M1696 548 H1844 M1696 594 H1844 M1696 640 H1844 M1696 686 H1844 M1696 732 H1844 M1696 778 H1844 M1696 824 H1844 M1696 870 H1844 M1696 916 H1844 M1696 962 H1844"/>
+    </g>
+
+    <!-- crane -->
+    <g stroke="#4EBEEE" stroke-opacity="0.55" stroke-width="3" fill="none">
+      <path d="M1010 1080 V300"/>
+      <path d="M1010 300 H780 M1010 300 H1200"/>
+      <path d="M1010 300 L900 245 M1010 300 L1120 245 M1010 240 V300"/>
+      <path d="M1010 300 V420"/>
+      <path d="M780 300 V370 M1200 300 V380"/>
+    </g>
+    <rect x="762" y="370" width="36" height="26" fill="#4EBEEE" fill-opacity="0.45"/>
+  </g>
+
+  <rect y="820" width="1920" height="260" fill="url(#fade)"/>
+
+  <g opacity="0.55">
+    <rect x="70" y="52" width="34" height="4" rx="2" fill="#4EBEEE"/>
+    <text x="118" y="60" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="700" letter-spacing="4" fill="#FFFFFF" fill-opacity="0.85">RR ENGENHARIA · IMAGEM PRINCIPAL</text>
+  </g>
+  <text x="1600" y="1026" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="1.5" fill="#FFFFFF" fill-opacity="0.5">Placeholder · substituir por hero-principal.jpg</text>
+</svg>

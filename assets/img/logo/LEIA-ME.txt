@@ -1,0 +1,7 @@
+Logomarca oficial da RR Engenharia (arquivo original: LOGO.png na raiz do projeto).
+
+Arquivos usados no site:
+- logo-rr.png        -> logomarca completa ORIGINAL (cores originais), usada no cabecalho.
+- logo-rr-branca.png -> logomarca completa em BRANCO, usada em destaque no rodape.
+
+Para trocar a logomarca, substitua os arquivos acima mantendo os mesmos nomes ou atualize os caminhos no index.html.
