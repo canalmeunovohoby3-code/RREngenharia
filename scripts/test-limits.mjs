@@ -287,6 +287,29 @@ assert.equal(legacyBase.photos.length, 1);
 assert.equal(legacyBase.photos[0].source, "blob");
 console.log("Regressão: estado legado com marcador (managed=true) continua reconhecido como catálogo Blob");
 
+// ETag: normalização de ETag fraco (W/) para forte antes do ifMatch, preservando a gravação condicional
+assert.equal(catalogModule.normalizeEtag('W/"7cfac2608e278455a63c75744d4c0863"'), '"7cfac2608e278455a63c75744d4c0863"');
+assert.equal(catalogModule.normalizeEtag('"7cfac2608e278455a63c75744d4c0863"'), '"7cfac2608e278455a63c75744d4c0863"');
+assert.equal(catalogModule.normalizeEtag('  W/"abc"  '), '"abc"');
+assert.equal(catalogModule.normalizeEtag(""), null);
+assert.equal(catalogModule.normalizeEtag(null), null);
+assert.equal(catalogModule.normalizeEtag(undefined), null);
+
+const weakOpts = catalogModule.buildCatalogWriteOptions('W/"abc123"', true);
+assert.equal(weakOpts.allowOverwrite, true);
+assert.equal(weakOpts.ifMatch, '"abc123"');
+assert.equal(weakOpts.access, "private");
+assert.equal(weakOpts.addRandomSuffix, false);
+const strongOpts = catalogModule.buildCatalogWriteOptions('"abc123"', true);
+assert.equal(strongOpts.allowOverwrite, true);
+assert.equal(strongOpts.ifMatch, '"abc123"');
+const createOpts = catalogModule.buildCatalogWriteOptions('W/"abc123"', false);
+assert.equal(createOpts.allowOverwrite, false);
+assert.equal("ifMatch" in createOpts, false);
+assert.throws(function () { catalogModule.buildCatalogWriteOptions(null, true); }, /ETag ausente/);
+assert.throws(function () { catalogModule.buildCatalogWriteOptions("W/", true); }, /ETag ausente/);
+console.log("Regressão ETag: W/ removido antes do ifMatch; ETag forte preservado; gravação condicional mantida (e criação condicional sem overwrite)");
+
 if (savedStoreId !== undefined) process.env.BLOB_STORE_ID = savedStoreId;
 if (savedToken !== undefined) process.env.BLOB_READ_WRITE_TOKEN = savedToken;
 
