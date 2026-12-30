@@ -5,7 +5,7 @@ Landing page institucional e comercial da **RR Engenharia** (Construção Civil 
 - HTML5 semântico, CSS3 responsivo e JavaScript puro (sem dependências de build).
 - Paleta: Azul-marinho `#242969`, Azul-ciano `#4EBEEE`, Cinza `#919598`, Branco `#FFFFFF`.
 - Conversão principal: WhatsApp comercial **(27) 99532-6191** (`5527995326191`).
-- Instagram: [@rrengenhaes](https://www.instagram.com/rrengenhaes).
+- Instagram: [@rrengenhariaes](https://www.instagram.com/rrengenhariaes).
 
 ---
 
